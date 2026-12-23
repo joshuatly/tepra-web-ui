@@ -1,0 +1,92 @@
+// The HTTP server as a whole: started as its own process, with the fake SR5900P as the printer.
+// Run: node test/server.test.mjs
+
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFakePrinter } from './fake-sr5900p.mjs';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const PORT = 17000 + Math.floor(Math.random() * 500);
+const PRINTER_PORT = PORT + 600;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let passed = 0;
+let failed = 0;
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+  } catch (err) {
+    failed++;
+    console.error(`FAIL ${name}\n  ${err.stack || err}`);
+  }
+}
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tepra-server-'));
+
+/** Starts the server and resolves once it listens (or has exited) */
+async function startServer(port = PORT) {
+  const child = spawn(process.execPath, ['server/index.js'], {
+    cwd: ROOT,
+    env: {
+      ...process.env, HOST: '127.0.0.1', PORT: String(port), DATA_DIR: dataDir, TEPRA_BLUETOOTH: '0',
+      TEPRA_PRINTERS: `Kitchen=127.0.0.1:${PRINTER_PORT}`,
+    },
+  });
+  const server = { child, stderr: '', exitCode: null };
+  child.stderr.on('data', (c) => { server.stderr += c; });
+  server.exited = new Promise((r) => { child.on('exit', (code) => { server.exitCode = code; r(code); }); });
+  await Promise.race([new Promise((r) => { child.stdout.once('data', r); }), server.exited]);
+  return server;
+}
+
+/** One request, with the path sent exactly as given (fetch() would tidy it up) */
+function request(pathname, { method = 'GET', headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: pathname, method, headers, agent: false }, (res) => {
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+const server = await startServer();
+
+// ---- Bad requests ---------------------------------------------------------------
+
+await test('a URL that cannot be parsed gets a 400 and the server keeps running', async () => {
+  assert.equal((await request('//')).status, 400);
+  assert.equal((await request('/healthz')).status, 200);
+});
+
+await test('a malformed Host header does not matter', async () => {
+  assert.equal((await request('/', { headers: { Host: 'a b' } })).status, 200);
+  assert.equal((await request('/healthz')).status, 200);
+});
+
+await test('an impossible printer port gets a 400 and the server keeps running', async () => {
+  for (const port of ['99999', '-1', '91.5']) {
+    const res = await request(`/api/net/status?host=127.0.0.1&port=${port}`);
+    assert.equal(res.status, 400, port);
+    assert.match(JSON.parse(res.body).error, /port/i);
+  }
+  assert.equal((await request('/healthz')).status, 200);
+});
+
+// ---- Done -----------------------------------------------------------------------
+
+server.child.kill('SIGKILL');
+await server.exited;
+fs.rmSync(dataDir, { recursive: true, force: true });
+
+console.log(failed ? `${failed} failed, ${passed} passed` : `All passed (${passed})`);
+process.exit(failed ? 1 : 0);

@@ -118,6 +118,7 @@ function targetFrom(url) {
   const saved = store.find(ref);
   if (saved && !q.get('port')) return saved;
   const port = Number(q.get('port')) || saved?.port || DEFAULT_PORT;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw httpError(400, 'Printer port must be 1-65535');
   if (!/^[A-Za-z0-9.:\-[\]]+$/.test(ref)) throw httpError(400, 'Invalid printer host');
   return { host: ref, port, model: resolveModel(q.get('model') || saved?.model) };
 }
@@ -463,7 +464,10 @@ async function handleApi(req, res, url) {
 
 const args = parseArgs(process.argv.slice(2));
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
+  // Only the path and the query are used, so the Host header is left out of it. This has to be
+  // caught: an error thrown here would stop the whole server, maybe in the middle of a print.
+  try { url = new URL(req.url, 'http://localhost'); } catch { json(res, 400, { error: 'Invalid URL' }); return; }
   if (url.pathname === '/healthz') { json(res, 200, { ok: true, version: VERSION }); return; }
   if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
   else await serveStatic(req, res, url.pathname);
