@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import { buildNetworkJobBytes } from '../app/protocol.js';
 import { startFakePrinter } from './fake-sr5900p.mjs';
 
@@ -81,6 +81,47 @@ await test('an impossible printer port gets a 400 and the server keeps running',
     assert.match(JSON.parse(res.body).error, /port/i);
   }
   assert.equal((await request('/healthz')).status, 200);
+});
+
+// ---- Static files -----------------------------------------------------------------
+
+await test('files are compressed and come back as they are on disk', async () => {
+  for (const file of ['index.html', 'app/main.js', 'app/icons.json', 'favicon.svg']) {
+    const plain = await request(`/${file}`);
+    const zipped = await request(`/${file}`, { headers: { 'Accept-Encoding': 'gzip' } });
+    const onDisk = fs.readFileSync(path.join(ROOT, file));
+    assert.ok(plain.body.equals(onDisk), file);
+    assert.equal(plain.headers['content-encoding'], undefined);
+    if (onDisk.length > 1024) {
+      assert.equal(zipped.headers['content-encoding'], 'gzip', file);
+      assert.ok(zlib.gunzipSync(zipped.body).equals(onDisk), file);
+    }
+  }
+});
+
+await test('an unchanged file is not sent again, a changed one is', async () => {
+  const file = path.join(ROOT, 'test', `cache-${process.pid}.html`); // test/*.html is served
+  try {
+    fs.writeFileSync(file, 'one');
+    const first = await request(`/test/${path.basename(file)}`);
+    assert.equal(first.status, 200);
+    const again = await request(`/test/${path.basename(file)}`, { headers: { 'If-None-Match': first.headers.etag } });
+    assert.equal(again.status, 304);
+    assert.equal(again.body.length, 0);
+    fs.writeFileSync(file, 'two'); // same length
+    fs.utimesSync(file, new Date(), new Date(Date.now() + 5000)); // some file systems have coarse times
+    const changed = await request(`/test/${path.basename(file)}`, { headers: { 'If-None-Match': first.headers.etag } });
+    assert.equal(changed.status, 200);
+    assert.equal(changed.body.toString(), 'two');
+  } finally {
+    fs.rmSync(file, { force: true });
+  }
+});
+
+await test('files that are not part of the page stay private', async () => {
+  for (const file of ['/package.json', '/server/index.js', '/data/printers.json', '/app/../package.json', '/app/%2e%2e/package.json']) {
+    assert.equal((await request(file)).status, 404, file);
+  }
 });
 
 // ---- Printers -------------------------------------------------------------------
