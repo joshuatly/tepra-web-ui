@@ -195,8 +195,8 @@ async function printAndWait(page, button) {
 }
 const TWO_LABELS = [{ name: '', copies: 1, design: { text: 'A' } }, { name: '', copies: 1, design: { text: 'B' } }];
 
-await test('a batch half-cuts between labels by default, copies of one label do not', {
-  // a draft stored before the batch had this setting
+await test('labels are half-cut from each other by default, in a batch and between copies', {
+  // a draft stored when there was one setting for both, off by default
   stored: { draft: { design: { text: 'A' }, print: { 'half-cut': '0', 'tape-cut': '0', copies: '2' } }, batch: TWO_LABELS },
 }, async (page) => {
   await open(page);
@@ -207,6 +207,19 @@ await test('a batch half-cuts between labels by default, copies of one label do 
   assert.deepEqual(lastCut(), [2, 2, 1, 1]);
   await printAndWait(page, '#btn-print');
   assert.equal(fake.state.jobs.at(-1).pages.length, 2);
+  assert.deepEqual(lastCut(), [2, 2, 1, 1]);
+});
+
+await test('turning the half cut off for copies is kept, and leaves batches alone', {}, async (page) => {
+  await open(page);
+  await page.selectOption('#copies-half-cut', '0');
+  await sleep(600);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Ready'));
+  assert.equal(await page.inputValue('#copies-half-cut'), '0');
+  assert.equal(await page.inputValue('#job-half-cut'), '1');
+  await connect(page);
+  await printAndWait(page, '#btn-print');
   assert.deepEqual(lastCut(), [2, 1, 1, 1]);
 });
 
@@ -237,9 +250,9 @@ await test('turning the half cut off for batches is kept, also in batch files', 
 
 await test('a model without a half cutter is never asked for a half cut', {}, async (page) => {
   await open(page);
-  await page.selectOption('#half-cut', '1');
+  assert.equal(await page.inputValue('#copies-half-cut'), '1');
   await page.selectOption('#printer', 'SR-MK1');
-  assert.equal(await page.isDisabled('#half-cut'), true);
+  assert.equal(await page.isDisabled('#copies-half-cut'), true);
   assert.equal(await page.isDisabled('#job-half-cut'), true);
   await page.click('details.advanced summary');
   await page.click('#btn-hex');

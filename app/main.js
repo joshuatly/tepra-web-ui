@@ -416,7 +416,7 @@ function refreshTapeOptions() {
   if (prev && [...$('tape').options].some((o) => o.value === prev)) $('tape').value = prev;
   else $('tape').value = String(printer.tapeKinds.includes(4) ? 4 : printer.tapeKinds[0]);
   // Models without a half cutter ignore both half-cut settings
-  for (const id of ['lead-cut', 'half-cut', 'job-half-cut']) $(id).disabled = !printer.halfcut;
+  for (const id of ['lead-cut', 'copies-half-cut', 'job-half-cut']) $(id).disabled = !printer.halfcut;
 }
 
 // ---- ジョブ -------------------------------------------------------------
@@ -755,7 +755,7 @@ async function buildItemPage(item) {
  * Print settings for the label in the editor; a batch passes its own copies (sets) and half cut.
  * The half cut goes between labels, and only applies when the tape is cut after each label.
  */
-function printOptions(copies = clampCount($('copies').value), halfCut = $('half-cut').value) {
+function printOptions(copies = clampCount($('copies').value), halfCut = $('copies-half-cut').value) {
   const printer = currentPrinter();
   return {
     copies,
@@ -1766,7 +1766,9 @@ languageEvents.addEventListener('change', relocalize);
 // The label being edited (design + print settings) and the batch are kept in localStorage,
 // so a reload or a closed tab doesn't lose them. Nothing is saved until they are restored.
 
-const PRINT_SETTING_IDS = ['copies', 'density', 'tape-cut', 'lead-cut', 'half-cut', 'job-sets', 'job-half-cut'];
+// Stored drafts may also have 'half-cut', from when one setting did both and was off by default.
+// It is ignored, so those browsers get the new default too.
+const PRINT_SETTING_IDS = ['copies', 'density', 'tape-cut', 'lead-cut', 'copies-half-cut', 'job-sets', 'job-half-cut'];
 let saveReady = false;
 let saveTimer = null;
 let savedBatch = null;

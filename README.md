@@ -178,7 +178,7 @@ or a closed tab doesn't lose them.
 | **Copies** | How many of this label to print |
 | **Cut** | *After each label*, *After the whole job*, or *Don't cut* |
 | **Leading blank** | The printer feeds some blank tape before the first label. *Half cut* leaves it on as an easy-peel tab (default); *Cut off* removes it |
-| **Half cut between copies** | With several copies of one label: cuts through the label but not the backing, so they stay joined on one strip (default off). A batch has its own setting, see above |
+| **Half cut between copies** | With several copies of one label: cuts through the label but not the backing, so they stay joined on one strip and are easy to peel (default). *Off* cuts them apart. A batch has its own setting, see above |
 | **Density** | -5 (lighter) to +5 (darker) |
 | **More settings** | Line spacing, side padding, leading tape margin, dither, flip vertically |
 
