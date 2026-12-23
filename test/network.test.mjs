@@ -3,11 +3,14 @@
 // Run: node test/network.test.mjs
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import { buildNetworkJobBytes, TapeCut } from '../app/protocol.js';
 import { findPrinter } from '../app/models.js';
 import { makePacket, parsePacket, parseNetworkStatus, NetworkPrinter, isBusy } from '../server/network.js';
-import { parseEnvPrinters, normalizePrinter } from '../server/printers.js';
+import { parseEnvPrinters, normalizePrinter, PrinterStore } from '../server/printers.js';
 import { decodePng } from '../server/png.js';
 import { imageToPage } from '../server/imageprint.js';
 import dgram from 'node:dgram';
@@ -132,6 +135,20 @@ await test('TEPRA_PRINTERS parsing', () => {
   assert.throws(() => normalizePrinter({ host: '' }));
   assert.throws(() => normalizePrinter({ host: 'bad host!' }));
   assert.throws(() => normalizePrinter({ host: '1.2.3.4', port: 70000 }));
+});
+
+await test('printers saved at the same time are all kept', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tepra-store-'));
+  try {
+    const store = new PrinterStore(dir);
+    const hosts = ['10.0.0.1', '10.0.0.2', '10.0.0.3'];
+    await Promise.all(hosts.map((host) => store.add({ host })));
+    const reread = new PrinterStore(dir);
+    await reread.load();
+    assert.deepEqual(reread.list().map((p) => p.host), hosts);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // ---- PNG ---------------------------------------------------------------------
