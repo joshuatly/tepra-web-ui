@@ -9,6 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildNetworkJobBytes } from '../app/protocol.js';
 import { startFakePrinter } from './fake-sr5900p.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -80,6 +81,31 @@ await test('an impossible printer port gets a 400 and the server keeps running',
     assert.match(JSON.parse(res.body).error, /port/i);
   }
   assert.equal((await request('/healthz')).status, 200);
+});
+
+// ---- Shutdown -------------------------------------------------------------------
+
+await test('stopping the server mid-print releases the printer, even with no browser connected', async () => {
+  const fake = await startFakePrinter({ port: PRINTER_PORT, quiet: true, printMs: 5000 });
+  const page = { lengthDots: 4, widthDots: 144, marginDots: 0, rows: Array.from({ length: 4 }, () => new Uint8Array(18)) };
+  const job = buildNetworkJobBytes([page], { copies: 1, tapeCut: 0, halfCut: 0, density: 0, commandLevel: 3 });
+  try {
+    const req = http.request({ host: '127.0.0.1', port: PORT, path: '/api/net/print?printer=Kitchen&tape=4', method: 'POST', agent: false });
+    req.on('error', () => {}); // closed on purpose below
+    req.end(job);
+    for (let i = 0; i < 80 && !fake.state.jobs.length; i++) await sleep(50);
+    assert.equal(fake.state.locked, true, 'the job is printing');
+    req.destroy();
+    await sleep(100);
+
+    const start = Date.now();
+    server.child.kill('SIGTERM');
+    assert.equal(await server.exited, 0);
+    assert.ok(Date.now() - start < 2500, 'it still exits promptly');
+    assert.equal(fake.state.locked, false, 'the print session must be closed');
+  } finally {
+    await fake.close();
+  }
 });
 
 // ---- Done -----------------------------------------------------------------------

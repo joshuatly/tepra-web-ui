@@ -486,7 +486,10 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
     for (const p of netPrinters.values()) p.cancel();
     await disconnect().catch(() => {});
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1500);
+    setTimeout(() => process.exit(0), 1500); // open event streams keep the server from closing
+    await new Promise((r) => server.close(r));
+    // A cancelled job still has to unlock the printer; without that it stays locked for later jobs
+    while ([...netPrinters.values()].some((p) => p.busy)) await new Promise((r) => setTimeout(r, 50));
+    process.exit(0);
   });
 }
