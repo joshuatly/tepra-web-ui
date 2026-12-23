@@ -1800,11 +1800,10 @@ function readStored(key) {
 
 async function restoreSession() {
   const draft = readStored('draft');
-  if (draft?.design) {
-    const design = normalizeDesign(draft.design);
-    if (isTranslationOf(design.text, DEFAULT_TEXT)) design.text = t(DEFAULT_TEXT);
-    await applyDesignToUI(design);
-  }
+  const batch = readStored('batch');
+
+  // Everything that needs no waiting goes first. Loading images, fonts and icons can take
+  // seconds, and what the user changes meanwhile must not be overwritten.
   for (const id of PRINT_SETTING_IDS) {
     const value = draft?.print?.[id];
     if (typeof value !== 'string') continue;
@@ -1813,14 +1812,18 @@ async function restoreSession() {
       el.value = value;
     }
   }
-
-  const batch = readStored('batch');
   if (Array.isArray(batch) && batch.length) {
     savedBatch = JSON.stringify(batch);
     jobItems = batch.slice(0, 500).map((it) => createItem(it.design, { name: it.name, copies: it.copies }));
-    for (const item of jobItems) {
-      await ensureFontLoaded(`16px ${cssFamily(item.design.fontFamily)}`, item.design.text || FONT_SAMPLE);
-    }
+  }
+
+  if (draft?.design) {
+    const design = normalizeDesign(draft.design);
+    if (isTranslationOf(design.text, DEFAULT_TEXT)) design.text = t(DEFAULT_TEXT);
+    await applyDesignToUI(design);
+  }
+  for (const item of jobItems) {
+    await ensureFontLoaded(`16px ${cssFamily(item.design.fontFamily)}`, item.design.text || FONT_SAMPLE);
   }
 }
 

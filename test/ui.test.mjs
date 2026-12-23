@@ -201,6 +201,23 @@ await test('an SVG as the full-height photo still says it is not stored', {}, as
   await page.waitForFunction(() => document.querySelector('#log').textContent.includes('cannot be saved in a batch'));
 });
 
+await test('changes made while the stored label loads are kept', {
+  iconDelayMs: 700,
+  stored: {
+    draft: { design: { text: '[tabler:plug]' }, print: { copies: '2', density: '3' } },
+    batch: [{ name: 'stored', copies: 1, design: { text: 'A' } }],
+  },
+}, async (page) => {
+  await page.goto(URL_APP);
+  await page.waitForFunction(() => document.querySelector('#text').value === '[tabler:plug]');
+  await page.fill('#copies', '5');
+  await page.click('#btn-job-add');
+  await sleep(1200);
+  assert.equal(await page.inputValue('#copies'), '5');
+  assert.equal(await page.inputValue('#density'), '3', 'stored settings are still restored');
+  assert.equal(await page.locator('#job-list li').count(), 2, 'the stored item and the added one');
+});
+
 await browser.close();
 server.kill();
 await fake.close();
