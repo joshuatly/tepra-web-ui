@@ -297,6 +297,24 @@ await test('a reply from another host is ignored', async () => {
     stranger.bind(0, '127.0.0.2', () => resolve(true));
   });
   if (!bound) { console.log('  (skipped: 127.0.0.2 is not available)'); return; }
+await test('Cancel works when the printer has stopped answering', async () => {
+  const silent = [];
+  const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 60000, silent });
+  try {
+    const printer = new NetworkPrinter('127.0.0.1', { ...fastOpts(PORT + 7), timeoutMs: 50 });
+    const job = printer.print(smallJob(), { tapeCode: 4 }).then(() => 'done', (err) => err.name);
+    for (let i = 0; i < 100 && !fake.state.jobs.length; i++) await new Promise((r) => setTimeout(r, 20));
+    silent.push(0x0001, 0x0003); // switched off mid-job
+    await new Promise((r) => setTimeout(r, 700)); // past the first poll
+    assert.equal(printer.cancel(), true);
+    const result = await Promise.race([job, new Promise((r) => setTimeout(() => r('still running'), 3000))]);
+    assert.equal(result, 'PrintCancelled');
+    assert.equal(printer.busy, false);
+  } finally {
+    await fake.close();
+  }
+});
+
   const fake = await startFakePrinter({
     port: PORT + 6, quiet: true, printMs: 50,
     beforeReply: (cmd, rinfo) => {
