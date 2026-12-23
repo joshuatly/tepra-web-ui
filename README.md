@@ -301,7 +301,7 @@ an optional dependency used only by the Bluetooth bridge.
 | `server/index.js` | HTTP server, API, Server-Sent Events for status and logs |
 | `server/network.js` | SR5900P Wi-Fi / LAN protocol |
 | `server/rfcomm.js`, `server/native/` | Bluetooth bridge (macOS helper in Swift) |
-| `test/` | Unit tests and a fake SR5900P |
+| `test/` | Unit, server and browser tests, and a fake SR5900P |
 | `PROTOCOL.md` | Full command reference (Japanese) |
 
 ### Testing without a printer
@@ -320,11 +320,19 @@ TEPRA_PRINTERS="Fake=127.0.0.1:19100" npm start
 The screenshots in this README were taken against this fake printer.
 
 ```bash
-npm test                                   # protocol, packets, PNG, print session, i18n, text layout
+npm test                                   # protocol, packets, PNG, print session, server, i18n, text layout
+npm run test:ui                            # the page in a real browser; needs Playwright, see below
 npm run netprobe -- 192.168.1.50           # talk to a real printer: status only, prints nothing
 npm run netprobe -- 192.168.1.50 --test    # prints a 30 mm test pattern
 npm run netprobe -- 192.168.1.50 --test --lead cut --t-margin   # old cut behaviour, for comparison
 npm run netprobe -- --discover
+```
+
+`npm run test:ui` clicks through the page in Chromium with the fake printer behind it. Playwright
+isn't a dependency of this project, so install it first:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
 ```
 
 `npm run netprobe` is the quickest first check against real hardware. It shows the raw 20-byte
