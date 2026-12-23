@@ -152,7 +152,7 @@ Web</textarea>
         </select>
       </label>
       <label class="field">
-        <span data-i18n>Half cut between labels (backing stays joined)</span>
+        <span data-i18n>Half cut between copies (backing stays joined)</span>
         <select id="half-cut">
           <option value="0" data-i18n>Off</option>
           <option value="1" data-i18n>On</option>
@@ -306,6 +306,12 @@ Web</textarea>
       <button id="btn-job-print" class="primary" disabled data-i18n>Print batch</button>
       <label class="inline-field"><span data-i18n>Sets</span>
         <input type="number" id="job-sets" min="1" max="99" value="1">
+      </label>
+      <label class="inline-field"><span data-i18n>Half cut between labels</span>
+        <select id="job-half-cut">
+          <option value="1" data-i18n>On</option>
+          <option value="0" data-i18n>Off</option>
+        </select>
       </label>
       <button id="btn-job-save" disabled data-i18n>Save batch</button>
       <button id="btn-job-open" data-i18n>Open batch</button>

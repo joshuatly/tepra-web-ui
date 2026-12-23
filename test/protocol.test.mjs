@@ -425,6 +425,9 @@ function fakePage(lengthDots, widthDots = 72) {
   checkEq('ジョブ: 先頭の余白', back.print.leadingHalfCut, 0);
   checkEq('ジョブ: 先頭の余白 (古いファイルはハーフカット)',
     parseJob(`{"format":"${JOB_FORMAT}","items":[{}],"print":{}}`).print.leadingHalfCut, 1);
+  checkEq('ジョブ: ラベル間のハーフカット', back.print.halfCut, 0);
+  checkEq('ジョブ: ラベル間のハーフカットの既定はあり',
+    parseJob(`{"format":"${JOB_FORMAT}","items":[{}],"print":{}}`).print.halfCut, 1);
   checkEq('ジョブ: セット数', back.print.sets, 3);
   checkEq('ジョブ: id は振り直す', back.items[0].id !== back.items[1].id, true);
 }

@@ -184,6 +184,68 @@ await test('Cancel still reaches the printer after Disconnect', {}, async (page)
   assert.equal(fake.state.locked, false);
 });
 
+/** The 'C' (cut) bytes of the last job: [leading blank, between labels, end, ?]; 1 = full, 2 = half */
+const lastCut = () => [...fake.state.jobs.at(-1).data.subarray(20, 24)];
+async function printAndWait(page, button) {
+  const jobs = fake.state.jobs.length;
+  await page.click(button);
+  await page.waitForFunction(() => document.querySelector('#btn-print').disabled);
+  await page.waitForSelector('#btn-print:enabled', { timeout: 10000 });
+  assert.equal(fake.state.jobs.length, jobs + 1);
+}
+const TWO_LABELS = [{ name: '', copies: 1, design: { text: 'A' } }, { name: '', copies: 1, design: { text: 'B' } }];
+
+await test('a batch half-cuts between labels by default, copies of one label do not', {
+  // a draft stored before the batch had this setting
+  stored: { draft: { design: { text: 'A' }, print: { 'half-cut': '0', 'tape-cut': '0', copies: '2' } }, batch: TWO_LABELS },
+}, async (page) => {
+  await open(page);
+  await connect(page);
+  await page.waitForSelector('#job-list li');
+  await printAndWait(page, '#btn-job-print');
+  assert.equal(fake.state.jobs.at(-1).pages.length, 2);
+  assert.deepEqual(lastCut(), [2, 2, 1, 1]);
+  await printAndWait(page, '#btn-print');
+  assert.equal(fake.state.jobs.at(-1).pages.length, 2);
+  assert.deepEqual(lastCut(), [2, 1, 1, 1]);
+});
+
+await test('turning the half cut off for batches is kept, also in batch files', {}, async (page) => {
+  await open(page);
+  await page.selectOption('#job-half-cut', '0');
+  await sleep(600);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Ready'));
+  assert.equal(await page.inputValue('#job-half-cut'), '0');
+
+  const file = (print) => ({
+    name: 'batch.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ format: 'tepra-web/job@1', items: TWO_LABELS, print })),
+  });
+  const openFile = async (print, n) => {
+    await page.setInputFiles('#job-file', file(print));
+    await page.waitForFunction((k) => document.querySelector('#log').textContent.split('Loaded batch').length > k, n);
+  };
+  await openFile({}, 1);
+  assert.equal(await page.inputValue('#job-half-cut'), '1', 'a file that does not say gets the default');
+  await openFile({ halfCut: 0 }, 2);
+  assert.equal(await page.inputValue('#job-half-cut'), '0');
+  await connect(page);
+  await printAndWait(page, '#btn-job-print');
+  assert.deepEqual(lastCut(), [2, 1, 1, 1]);
+});
+
+await test('a model without a half cutter is never asked for a half cut', {}, async (page) => {
+  await open(page);
+  await page.selectOption('#half-cut', '1');
+  await page.selectOption('#printer', 'SR-MK1');
+  assert.equal(await page.isDisabled('#half-cut'), true);
+  assert.equal(await page.isDisabled('#job-half-cut'), true);
+  await page.click('details.advanced summary');
+  await page.click('#btn-hex');
+  assert.match((await page.textContent('#hex-out')).replace(/\n[0-9a-f]{8} |\|.*?\|/g, ' ').replace(/\s+/g, ' '), /43 01 01 01 01/);
+});
+
 await test('Copies keeps to 1-99 even when more is typed', {}, async (page) => {
   await open(page);
   await connect(page);
