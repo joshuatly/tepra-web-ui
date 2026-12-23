@@ -57,7 +57,8 @@ job, a batch of two survived a reload and printed, and 1000 copies became 99. Tw
 
 - **Cancel cannot stop labels that were already sent.** Five copies, cancelled after about 4 s, all
   came out while the page said "Print cancelled". The server only stops waiting; nothing tells the
-  printer to stop. `main` has the same code. The printer was not left locked.
+  printer to stop. `main` has the same code. The printer was not left locked. *Decided:* that is
+  fine as long as the page says so; it does since the follow-up in PR 11.
 - **`npm test` fails on Windows** in the new "stopping the server mid-print" test, because Windows
   has no SIGTERM to send. The shutdown itself works there.
 

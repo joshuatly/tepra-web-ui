@@ -216,7 +216,8 @@ export function discover({ port = DEFAULT_PORT, timeoutMs = 2500 } = {}) {
 }
 
 export class PrintCancelled extends Error {
-  constructor() { super('Cancelled'); this.name = 'PrintCancelled'; }
+  /** @param {'none'|'part'|'all'} sent  how much of the job the printer had been sent by then */
+  constructor(sent = 'none') { super('Cancelled'); this.name = 'PrintCancelled'; this.sent = sent; }
 }
 
 /**
@@ -237,6 +238,9 @@ export class NetworkPrinter extends EventEmitter {
     this.requestOpts = { ...(timeoutMs !== undefined && { timeoutMs }), ...(retries !== undefined && { retries }) };
     this.busy = false;
     this._cancel = false;
+    this._stopWaiting = false;
+    /** How much of the running job has been sent: 'none', 'part' or 'all' */
+    this.sent = 'none';
     this._socket = null;
   }
 
@@ -255,15 +259,24 @@ export class NetworkPrinter extends EventEmitter {
     return parseNetworkStatus(body);
   }
 
-  cancel() {
+  /**
+   * Cancels the running job as far as that is possible. An SR5900P prints every label it has
+   * received, and no command to stop it is known. So once everything is sent (`sent` is 'all')
+   * the job is followed to its end as usual, unless the printer stops answering.
+   * @param {{stopWaiting?:boolean}} [opts]  true: end the session now, even then (server shutdown)
+   * @returns {boolean} whether a job was running
+   */
+  cancel({ stopWaiting = false } = {}) {
     if (!this.busy) return false;
     this._cancel = true;
-    if (this._socket) this._socket.destroy(new PrintCancelled());
+    this._stopWaiting ||= stopWaiting;
+    if (this.sent === 'all') this.log('Too late to cancel: the printer has the whole job and prints all of it', 'warn');
+    else if (this._socket) this._socket.destroy(new PrintCancelled(this.sent));
     return true;
   }
 
   _checkCancel() {
-    if (this._cancel) throw new PrintCancelled();
+    if (this._cancel) throw new PrintCancelled(this.sent);
   }
 
   _checkError(s) {
@@ -284,6 +297,8 @@ export class NetworkPrinter extends EventEmitter {
     if (this.busy) throw new Error('Another job is already printing on this printer');
     this.busy = true;
     this._cancel = false;
+    this._stopWaiting = false;
+    this.sent = 'none';
     const progress = (phase, done = 0, total = bytes.length) => this.emit('progress', { phase, done, total });
 
     try {
@@ -315,6 +330,7 @@ export class NetworkPrinter extends EventEmitter {
     } finally {
       this.busy = false;
       this._cancel = false;
+      this.sent = 'none';
       this._socket = null;
     }
   }
@@ -412,6 +428,7 @@ export class NetworkPrinter extends EventEmitter {
       for (let off = 0; off < buf.length; off += CHUNK) {
         if (failure) throw failure;
         this._checkCancel();
+        this.sent = 'part';
         const ok = sock.write(buf.subarray(off, off + CHUNK));
         if (!ok) {
           await new Promise((resolve, reject) => {
@@ -423,8 +440,10 @@ export class NetworkPrinter extends EventEmitter {
         progress('Sending data', Math.min(off + CHUNK, buf.length));
       }
       if (failure) throw failure;
+      this._checkCancel();
+      this.sent = 'all';
     } catch (err) {
-      if (this._cancel) throw new PrintCancelled();
+      if (this._cancel) throw new PrintCancelled(this.sent);
       throw err;
     } finally {
       sock.off('error', onError);
@@ -467,10 +486,7 @@ export class NetworkPrinter extends EventEmitter {
         progress('Done', total);
         return s;
       }
-      if (this._cancel) {
-        this.log('Cancel requested; the printer finishes the label it is on', 'warn');
-        throw new PrintCancelled();
-      }
+      if (this._stopWaiting) throw new PrintCancelled(this.sent);
       await sleep(400);
     }
   }

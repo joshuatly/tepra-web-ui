@@ -107,6 +107,9 @@ The progress bar follows the job until the printer says it's finished. If someth
 (cover open, no tape, the wrong tape width for the label), you get a message instead of a wasted
 label.
 
+**Cancel** only helps until the labels have been sent, which takes a moment. After that the printer
+prints all of them, and the page tells you so.
+
 ## Making labels
 
 ### Sections

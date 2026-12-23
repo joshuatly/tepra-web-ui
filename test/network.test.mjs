@@ -297,6 +297,53 @@ await test('an error reported only in ER2 refuses the job', async () => {
   }
 });
 
+await test('Cancel before anything is sent prints nothing', async () => {
+  const fake = await startFakePrinter({ port: PORT + 8, quiet: true });
+  try {
+    const printer = new NetworkPrinter('127.0.0.1', fastOpts(PORT + 8));
+    printer.on('progress', ({ phase }) => { if (phase === 'Opening data connection') printer.cancel(); });
+    await assert.rejects(printer.print(smallJob(), { tapeCode: 4 }), { name: 'PrintCancelled', sent: 'none' });
+    assert.equal(fake.state.jobs.length, 0);
+    assert.equal(fake.state.locked, false);
+  } finally {
+    await fake.close();
+  }
+});
+
+await test('Cancel while sending says that a part was sent', async () => {
+  const fake = await startFakePrinter({ port: PORT + 9, quiet: true });
+  try {
+    const printer = new NetworkPrinter('127.0.0.1', fastOpts(PORT + 9));
+    printer.on('progress', ({ phase }) => { if (phase === 'Sending data') printer.cancel(); });
+    const page = { ...smallPage, lengthDots: 5000, rows: Array.from({ length: 5000 }, () => new Uint8Array(18)) };
+    const job = buildNetworkJobBytes([page], { copies: 1, tapeCut: 0, halfCut: 0, density: 0, commandLevel: 3 });
+    await assert.rejects(printer.print(job, { tapeCode: 4 }), { name: 'PrintCancelled', sent: 'part' });
+    assert.equal(fake.state.locked, false);
+  } finally {
+    await fake.close();
+  }
+});
+
+await test('Cancel after everything is sent follows the job to its end', async () => {
+  // a real SR5900P prints every label it has received
+  const fake = await startFakePrinter({ port: PORT + 10, quiet: true, printMs: 1200 });
+  try {
+    const printer = new NetworkPrinter('127.0.0.1', fastOpts(PORT + 10));
+    const phases = [];
+    printer.on('progress', ({ phase }) => phases.push(phase));
+    const job = printer.print(smallJob(), { tapeCode: 4 });
+    for (let i = 0; i < 100 && !fake.state.jobs.length; i++) await new Promise((r) => setTimeout(r, 20));
+    printer.cancel();
+    assert.equal(printer.sent, 'all');
+    await job;
+    assert.equal(fake.state.ST, 0, 'the session is only closed once the printer is done');
+    assert.equal(phases.at(-1), 'Done');
+    assert.equal(printer.sent, 'none', 'reset for the next job');
+  } finally {
+    await fake.close();
+  }
+});
+
 await test('Cancel works when the printer has stopped answering', async () => {
   const silent = [];
   const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 1000, silent });

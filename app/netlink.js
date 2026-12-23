@@ -129,13 +129,21 @@ export class NetworkLink extends EventTarget {
     if (res.status === 499) {
       const err = new Error(t('Cancelled'));
       err.name = 'PrintAborted';
+      err.sent = body.sent; // 'none' when the printer had received nothing of the job yet
       throw err;
     }
     if (!res.ok) throw new Error(body.error || t('Print failed ({status})', { status: res.status }));
   }
 
-  /** Cancels the job started by print() */
+  /**
+   * Cancels the job started by print().
+   * @returns {Promise<{cancelled:boolean, sent:'none'|'part'|'all'}>} not cancelled: either all of
+   *   it was sent already, or the server is not printing it (yet)
+   */
   async cancel() {
-    await fetch(`/api/net/cancel?${this._query({}, this._printingOn)}`, { method: 'POST' }).catch(() => {});
+    const res = await fetch(`/api/net/cancel?${this._query({}, this._printingOn)}`, { method: 'POST' });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error);
+    return body;
   }
 }

@@ -259,6 +259,47 @@ await test('a model without a half cutter is never asked for a half cut', {}, as
   assert.match((await page.textContent('#hex-out')).replace(/\n[0-9a-f]{8} |\|.*?\|/g, ' ').replace(/\s+/g, ' '), /43 01 01 01 01/);
 });
 
+await test('Cancel after everything is sent says that the labels still print', {}, async (page) => {
+  await open(page);
+  await connect(page);
+  const jobs = fake.state.jobs.length;
+  fake.state.printMs = 2500;
+  try {
+    await page.click('#btn-print');
+    await page.waitForFunction(() => document.querySelector('#progress-text').textContent.includes('Printing'));
+    await page.click('#btn-cancel');
+    await page.waitForFunction(() => document.querySelector('#toasts').textContent.includes('Too late to cancel'));
+    assert.equal(await page.isDisabled('#btn-print'), true, 'the printer is still busy');
+    await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Label printed'));
+    assert.equal(fake.state.jobs.length, jobs + 1);
+    assert.doesNotMatch(await page.textContent('#log'), /Print cancelled|finishes the label/);
+  } finally {
+    fake.state.printMs = 200;
+  }
+});
+
+await test('Cancel before the server has the job says that it did not work yet', {}, async (page) => {
+  await open(page);
+  await connect(page);
+  await page.route('**/api/net/print?*', async (route) => { await sleep(1000); await route.continue(); });
+  await page.click('#btn-print');
+  await page.click('#btn-cancel');
+  await page.waitForFunction(() => document.querySelector('#toasts').textContent.includes('Not cancelled'));
+  await page.waitForFunction(() => document.querySelector('#progress-text').textContent.includes('Opening data connection'));
+  await page.click('#btn-cancel');
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Print cancelled'));
+});
+
+await test('Cancel that cannot reach the server says so', {}, async (page) => {
+  await open(page);
+  await connect(page);
+  await page.route('**/api/net/cancel?*', (route) => route.abort());
+  await page.click('#btn-print');
+  await page.click('#btn-cancel');
+  await page.waitForFunction(() => document.querySelector('#toasts').textContent.includes('Could not cancel'));
+  await page.waitForSelector('#btn-print:enabled', { timeout: 10000 });
+});
+
 await test('Copies keeps to 1-99 even when more is typed', {}, async (page) => {
   await open(page);
   await connect(page);

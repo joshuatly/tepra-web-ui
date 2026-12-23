@@ -224,6 +224,13 @@ export const JA = {
   'Sending to printer': 'プリンタへ送信中',
   '{what} printed': '{what}を送信しました',
   'Print cancelled': '印刷を中止しました',
+  'Stopped. Labels already sent to the printer may still print.':
+    '中止しました。プリンタに送信済みのラベルは印刷されることがあります。',
+  'Too late to cancel: the printer already has all the labels and will print them.':
+    '中止できませんでした。プリンタはすべてのラベルを受信済みで、このまま印刷します。',
+  'Not cancelled: the server has not started this print yet. Press Cancel again in a moment.':
+    'まだ中止していません。サーバーがこの印刷を始めていないので、少し待ってからもう一度「中止」を押してください。',
+  'Could not cancel: {error}': '中止できませんでした: {error}',
   'Print failed: {error}': '印刷に失敗: {error}',
   'Nothing printable for this tape width': '印字できる版下がありません',
   'The batch is empty': 'ジョブが空です',

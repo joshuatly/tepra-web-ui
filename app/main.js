@@ -1308,10 +1308,24 @@ function printableModel() {
   return false;
 }
 
+/** The printer prints every label it has received, so say what Cancel could not stop. */
+async function cancelNetworkPrint(link) {
+  try {
+    const { cancelled, sent } = await link.cancel();
+    if (cancelled || !printing) return; // runPrint() says how the job ended
+    log(sent === 'all'
+      ? t('Too late to cancel: the printer already has all the labels and will print them.')
+      : t('Not cancelled: the server has not started this print yet. Press Cancel again in a moment.'),
+    'warn', { toast: true });
+  } catch (err) {
+    log(t('Could not cancel: {error}', { error: err.message }), 'err');
+  }
+}
+
 /** Wi-Fi: the backend runs the whole session; we send the complete job in one request. */
 async function runNetworkPrint(pages, opts) {
   const link = active;
-  currentJob = { cancel: () => link.cancel() };
+  currentJob = { cancel: () => cancelNetworkPrint(link) };
   const bytes = buildNetworkJobBytes(pages, opts);
   setProgress(0, bytes.length, t('Sending to printer'));
   await link.print(bytes, { pages: pages.length * opts.copies, tapeCode: Number($('tape').value) });
@@ -1352,7 +1366,8 @@ async function runPrint({ pages, opts, what }) {
     log(t('{what} printed', { what }), 'ok');
   } catch (err) {
     if (err.name === 'PrintAborted') {
-      log(t('Print cancelled'), 'warn');
+      if (err.sent === 'none') log(t('Print cancelled'), 'warn');
+      else log(t('Stopped. Labels already sent to the printer may still print.'), 'warn', { toast: true });
     } else {
       log(t('Print failed: {error}', { error: err.message }), 'err');
       noteIfDisconnected(err);

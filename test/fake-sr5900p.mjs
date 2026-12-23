@@ -100,7 +100,8 @@ export function startFakePrinter({
   silent = [], er2 = 0, beforeReply = null,
 } = {}) {
   // events: { t, ev } in arrival order, for checking the order and the pauses between steps
-  const state = { ST: 0, ER: 0, ER2: er2, PP: 0, locked: false, jobs: [], log: [], events: [], tcpOpen: 0 };
+  // printMs can be changed between jobs
+  const state = { printMs, ST: 0, ER: 0, ER2: er2, PP: 0, locked: false, jobs: [], log: [], events: [], tcpOpen: 0 };
   const say = (m) => { state.log.push(m); if (!quiet) console.log(`[fake] ${m}`); };
   const event = (ev) => state.events.push({ t: Date.now(), ev });
 
@@ -193,7 +194,7 @@ export function startFakePrinter({
       job.pages.forEach((p, n) => writePgm(path.join(dump, `job-${stamp}-${n + 1}.pgm`), p));
     }
     state.ST = 2;
-    setTimeout(() => { state.ST = 0; state.PP += job.pages.length; }, printMs);
+    setTimeout(() => { state.ST = 0; state.PP += job.pages.length; }, state.printMs);
   }
 
   return new Promise((resolve) => {
