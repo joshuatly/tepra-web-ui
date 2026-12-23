@@ -492,6 +492,13 @@ const server = http.createServer(async (req, res) => {
 // Long jobs keep the /net/print request open until the printer finishes
 server.requestTimeout = 0;
 
+server.on('error', (err) => {
+  console.error(err.code === 'EADDRINUSE'
+    ? `Port ${args.port} is already in use. Pick another one with PORT or --port.`
+    : `Could not start the server: ${err.message}`);
+  process.exit(1);
+});
+
 server.listen(args.port, args.host, async () => {
   const btError = await bluetoothUnavailableReason();
   console.log(`TEPRA Web ${VERSION}  http://${args.host}:${args.port}/`);

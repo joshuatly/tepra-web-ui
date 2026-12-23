@@ -137,7 +137,14 @@ await test('a saved printer is found by name when a port is given too', async ()
   }
 });
 
-// ---- Shutdown -------------------------------------------------------------------
+// ---- Startup and shutdown -------------------------------------------------------
+
+await test('a port that is taken is explained in one line', async () => {
+  const second = await startServer();
+  assert.equal(await second.exited, 1);
+  assert.match(second.stderr, /Port \d+ is already in use/);
+  assert.equal(second.stderr.trim().split('\n').length, 1, second.stderr);
+});
 
 await test('stopping the server mid-print releases the printer, even with no browser connected', async () => {
   const fake = await startFakePrinter({ port: PRINTER_PORT, quiet: true, printMs: 5000 });
