@@ -233,6 +233,27 @@ await test('a Bluetooth device name is shown as text', {}, async (page) => {
   assert.equal(await page.inputValue('#device'), 'a"b');
 });
 
+await test('a printer that stops answering is not shown as ready', {}, async (page) => {
+  await page.clock.install();
+  await open(page);
+  await connect(page);
+  const summary = page.locator('#printer-summary');
+  const failures = () => page.evaluate(() => document.querySelector('#log').textContent.split('Status poll failed').length - 1);
+  assert.match(await summary.textContent(), /Idle/);
+
+  await page.route('**/api/net/status?*', (route) => route.fulfill({ status: 504, json: { error: 'No UDP response' } }));
+  await page.clock.runFor(15000);
+  await page.waitForFunction(() => document.querySelector('#printer-summary').textContent.includes('No response'));
+  assert.doesNotMatch(await summary.textContent(), /Idle/);
+  await page.clock.runFor(15000);
+  await sleep(200);
+  assert.equal(await failures(), 1, 'logged once, not on every poll');
+
+  await page.unroute('**/api/net/status?*');
+  await page.clock.runFor(15000);
+  await page.waitForFunction(() => document.querySelector('#printer-summary').textContent.includes('Idle'));
+});
+
 await browser.close();
 server.kill();
 await fake.close();

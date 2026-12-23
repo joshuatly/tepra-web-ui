@@ -67,6 +67,7 @@ function getNetLink() {
     netLink = new NetworkLink();
     netLink.addEventListener('log', (e) => log(e.detail.message, e.detail.kind));
     netLink.addEventListener('status', (e) => {
+      notAnswering = false;
       showStatus(e.detail);
       matchLoadedTape(e.detail);
     });
@@ -866,7 +867,10 @@ function updatePrinterSummary() {
   if (!on) { el.textContent = ''; return; }
   const parts = [];
   const s = shownStatus;
-  if (s) {
+  if (notAnswering) {
+    parts.push(t('No response'));
+    el.classList.add('has-error');
+  } else if (s) {
     const code = deviceErrorCode(s);
     if (code !== 0) {
       parts.push(DEVICE_ERROR[code] ? t(DEVICE_ERROR[code]) : t('Unknown ({code})', { code }));
@@ -1031,6 +1035,8 @@ function matchLoadedTape(status) {
 }
 
 let pollTimer = null;
+/** The last poll of the connected Wi-Fi printer failed, so what it reported before is out of date */
+let notAnswering = false;
 
 /** Wi-Fi printers don't push status, so poll it while connected and idle. */
 function startStatusPolling() {
@@ -1040,7 +1046,10 @@ function startStatusPolling() {
     try {
       await active.fetchStatus();
     } catch (err) {
+      if (!active || notAnswering) return; // say it once, until the printer answers again
+      notAnswering = true;
       log(t('Status poll failed: {error}', { error: err.message }), 'warn');
+      updatePrinterSummary();
     }
   }, 15000);
 }
@@ -1048,6 +1057,7 @@ function startStatusPolling() {
 function stopStatusPolling() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  notAnswering = false;
 }
 
 document.addEventListener('visibilitychange', () => {
