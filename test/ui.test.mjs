@@ -157,6 +157,17 @@ await test('Cancel while the label is still being prepared sends nothing', { ico
   assert.equal(await page.isEnabled('#btn-print'), true);
 });
 
+await test('Copies keeps to 1-99 even when more is typed', {}, async (page) => {
+  await open(page);
+  await connect(page);
+  const prints = await capturePrints(page);
+  await page.fill('#copies', '1000');
+  await page.click('#btn-print');
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Label printed'));
+  assert.equal(prints[0].get('pages'), '99');
+  assert.equal(await page.inputValue('#copies'), '99', 'the box shows what is printed');
+});
+
 await browser.close();
 server.kill();
 await fake.close();

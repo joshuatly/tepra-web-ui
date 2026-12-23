@@ -20,7 +20,7 @@ import {
   queryLocalFamilies, knownFamilies, sortFamilies, ensureFontLoaded,
 } from './fonts.js';
 import {
-  createItem, itemLabel, normalizeDesign, serializeJob, parseJob,
+  createItem, itemLabel, normalizeDesign, serializeJob, parseJob, clampCount,
 } from './joblist.js';
 import { BackendLink } from './backend.js';
 import { NetworkLink } from './netlink.js';
@@ -492,7 +492,7 @@ async function renderJobList() {
     copies.title = t('Copies');
     copies.addEventListener('click', (e) => e.stopPropagation());
     copies.addEventListener('change', () => {
-      item.copies = Math.max(1, Math.min(99, Number(copies.value) || 1));
+      item.copies = clampCount(copies.value);
       copies.value = String(item.copies);
       updateJobSummary();
     });
@@ -547,7 +547,7 @@ function updateJobSummary(built = null) {
   if (built) lastJobBuild = built;
   scheduleSave();
   const has = jobItems.length > 0;
-  const sets = Math.max(1, Number($('job-sets').value) || 1);
+  const sets = clampCount($('job-sets').value);
   const labels = jobItems.reduce((n, it) => n + it.copies, 0) * sets;
 
   let text = has ? t('{items} item(s) / {labels} label(s)', { items: jobItems.length, labels }) : t('(empty)');
@@ -750,7 +750,7 @@ async function buildItemPage(item) {
   return rasterize(spec, item.design);
 }
 
-function printOptions(copies = Math.max(1, Number($('copies').value) || 1)) {
+function printOptions(copies = clampCount($('copies').value)) {
   const printer = currentPrinter();
   return {
     copies,
@@ -1364,7 +1364,7 @@ $('btn-job-print').addEventListener('click', () => startPrint(async () => {
   if (!jobItems.length) { log(t('The batch is empty'), 'warn', { toast: true }); return null; }
   if (!printableModel()) return null;
 
-  const sets = Math.max(1, Math.min(99, Number($('job-sets').value) || 1));
+  const sets = clampCount($('job-sets').value);
   const pages = [];
   const skipped = [];
   for (const item of jobItems) {
@@ -1396,7 +1396,7 @@ $('btn-cancel').addEventListener('click', () => {
 // ---- ジョブの操作 -------------------------------------------------------
 
 $('btn-job-add').addEventListener('click', async () => {
-  const item = createItem(readDesignFromUI(), { copies: Math.max(1, Number($('copies').value) || 1) });
+  const item = createItem(readDesignFromUI(), { copies: $('copies').value });
   jobItems.push(item);
   selectedItemId = item.id;
   await renderJobList();
@@ -1432,6 +1432,10 @@ $('btn-job-clear').addEventListener('click', async () => {
 });
 
 $('job-sets').addEventListener('input', () => updateJobSummary());
+// Show the number that will really be printed when something outside 1-99 was typed
+for (const id of ['copies', 'job-sets']) {
+  $(id).addEventListener('change', () => { $(id).value = String(clampCount($(id).value)); });
+}
 
 $('btn-job-save').addEventListener('click', () => {
   const json = serializeJob(jobItems, {
@@ -1441,7 +1445,7 @@ $('btn-job-save').addEventListener('click', () => {
     halfCut: Number($('half-cut').value),
     leadingHalfCut: Number($('lead-cut').value),
     density: Number($('density').value),
-    sets: Math.max(1, Number($('job-sets').value) || 1),
+    sets: clampCount($('job-sets').value),
   });
   const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
