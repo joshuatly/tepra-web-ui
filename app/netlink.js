@@ -12,6 +12,7 @@ export class NetworkLink extends EventTarget {
     this.kind = 'network';
     this.device = null;   // { id, name, host, port, model }
     this.lastStatus = null;
+    this._printingOn = null; // device of the last job; Disconnect clears `device`, Cancel still needs it
     this._events = null;
   }
 
@@ -51,8 +52,8 @@ export class NetworkLink extends EventTarget {
     return body.printers;
   }
 
-  _query(extra = {}) {
-    const q = new URLSearchParams({ host: this.device.host, port: String(this.device.port), ...extra });
+  _query(extra = {}, device = this.device) {
+    const q = new URLSearchParams({ host: device.host, port: String(device.port), ...extra });
     return q.toString();
   }
 
@@ -118,6 +119,7 @@ export class NetworkLink extends EventTarget {
    * @param {{pages:number, tapeCode:number}} info
    */
   async print(bytes, { pages, tapeCode }) {
+    this._printingOn = this.device;
     const res = await fetch(`/api/net/print?${this._query({ pages: String(pages), tape: String(tapeCode) })}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/octet-stream' },
@@ -132,7 +134,8 @@ export class NetworkLink extends EventTarget {
     if (!res.ok) throw new Error(body.error || t('Print failed ({status})', { status: res.status }));
   }
 
+  /** Cancels the job started by print() */
   async cancel() {
-    await fetch(`/api/net/cancel?${this._query()}`, { method: 'POST' }).catch(() => {});
+    await fetch(`/api/net/cancel?${this._query({}, this._printingOn)}`, { method: 'POST' }).catch(() => {});
   }
 }

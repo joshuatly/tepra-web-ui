@@ -171,6 +171,19 @@ await test('Cancel while the label is still being prepared sends nothing', { ico
   assert.equal(await page.isEnabled('#btn-print'), true);
 });
 
+await test('Cancel still reaches the printer after Disconnect', {}, async (page) => {
+  await open(page);
+  await connect(page);
+  const jobs = fake.state.jobs.length;
+  await page.click('#btn-print');
+  await page.waitForFunction(() => document.querySelector('#progress-text').textContent.includes('Opening data connection'));
+  await page.click('#btn-disconnect');
+  await page.click('#btn-cancel');
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Print cancelled'));
+  assert.equal(fake.state.jobs.length, jobs);
+  assert.equal(fake.state.locked, false);
+});
+
 await test('Copies keeps to 1-99 even when more is typed', {}, async (page) => {
   await open(page);
   await connect(page);
