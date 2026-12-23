@@ -284,8 +284,8 @@ async function runNetworkJob(target, bytes, { pages, tapeCode }) {
     await p.print(bytes, { pages, tapeCode });
   } catch (err) {
     if (err.name === 'PrintCancelled') {
-      log(`[${p.address}] Print cancelled`, 'warn');
-      throw httpError(499, 'Cancelled');
+      log(`[${p.address}] ${err.sent === 'none' ? 'Print cancelled' : 'Stopped; labels already sent may still print'}`, 'warn');
+      throw Object.assign(httpError(499, 'Cancelled'), { sent: err.sent });
     }
     log(`[${p.address}] Print failed: ${err.message}`, 'err');
     throw httpError(502, err.message);
@@ -373,8 +373,9 @@ const ROUTES = {
 
   'POST /net/cancel': (req, res, url) => {
     const target = targetFrom(url);
-    const cancelled = netPrinter(target.host, target.port).cancel();
-    json(res, 200, { cancelled });
+    const p = netPrinter(target.host, target.port);
+    const running = p.cancel();
+    json(res, 200, { cancelled: running && p.sent !== 'all', sent: p.sent });
   },
 
   /**
@@ -474,7 +475,7 @@ async function handleApi(req, res, url) {
   try {
     await route(req, res, url);
   } catch (err) {
-    if (!res.headersSent) json(res, err.status || 500, { error: err.message });
+    if (!res.headersSent) json(res, err.status || 500, { error: err.message, sent: err.sent });
     else res.end();
   }
 }
@@ -508,7 +509,7 @@ server.listen(args.port, args.host, async () => {
 
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
-    for (const p of netPrinters.values()) p.cancel();
+    for (const p of netPrinters.values()) p.cancel({ stopWaiting: true });
     await disconnect().catch(() => {});
     setTimeout(() => process.exit(0), 1500); // open event streams keep the server from closing
     await new Promise((r) => server.close(r));

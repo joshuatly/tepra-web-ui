@@ -416,7 +416,7 @@ function refreshTapeOptions() {
   if (prev && [...$('tape').options].some((o) => o.value === prev)) $('tape').value = prev;
   else $('tape').value = String(printer.tapeKinds.includes(4) ? 4 : printer.tapeKinds[0]);
   // Models without a half cutter ignore both half-cut settings
-  for (const id of ['lead-cut', 'half-cut']) $(id).disabled = !printer.halfcut;
+  for (const id of ['lead-cut', 'copies-half-cut', 'job-half-cut']) $(id).disabled = !printer.halfcut;
 }
 
 // ---- ジョブ -------------------------------------------------------------
@@ -751,12 +751,16 @@ async function buildItemPage(item) {
   return rasterize(spec, item.design);
 }
 
-function printOptions(copies = clampCount($('copies').value)) {
+/**
+ * Print settings for the label in the editor; a batch passes its own copies (sets) and half cut.
+ * The half cut goes between labels, and only applies when the tape is cut after each label.
+ */
+function printOptions(copies = clampCount($('copies').value), halfCut = $('copies-half-cut').value) {
   const printer = currentPrinter();
   return {
     copies,
     tapeCut: Number($('tape-cut').value),
-    halfCut: Number($('half-cut').value),
+    halfCut: printer.halfcut ? Number(halfCut) : 0,
     // Half-cut the blank the printer feeds at the start of a job so it stays on the
     // label as a peel tab, instead of cutting it off. Only for half-cut models.
     leadingHalfCut: printer.halfcut ? $('lead-cut').value === '1' : undefined,
@@ -1304,10 +1308,24 @@ function printableModel() {
   return false;
 }
 
+/** The printer prints every label it has received, so say what Cancel could not stop. */
+async function cancelNetworkPrint(link) {
+  try {
+    const { cancelled, sent } = await link.cancel();
+    if (cancelled || !printing) return; // runPrint() says how the job ended
+    log(sent === 'all'
+      ? t('Too late to cancel: the printer already has all the labels and will print them.')
+      : t('Not cancelled: the server has not started this print yet. Press Cancel again in a moment.'),
+    'warn', { toast: true });
+  } catch (err) {
+    log(t('Could not cancel: {error}', { error: err.message }), 'err');
+  }
+}
+
 /** Wi-Fi: the backend runs the whole session; we send the complete job in one request. */
 async function runNetworkPrint(pages, opts) {
   const link = active;
-  currentJob = { cancel: () => link.cancel() };
+  currentJob = { cancel: () => cancelNetworkPrint(link) };
   const bytes = buildNetworkJobBytes(pages, opts);
   setProgress(0, bytes.length, t('Sending to printer'));
   await link.print(bytes, { pages: pages.length * opts.copies, tapeCode: Number($('tape').value) });
@@ -1348,7 +1366,8 @@ async function runPrint({ pages, opts, what }) {
     log(t('{what} printed', { what }), 'ok');
   } catch (err) {
     if (err.name === 'PrintAborted') {
-      log(t('Print cancelled'), 'warn');
+      if (err.sent === 'none') log(t('Print cancelled'), 'warn');
+      else log(t('Stopped. Labels already sent to the printer may still print.'), 'warn', { toast: true });
     } else {
       log(t('Print failed: {error}', { error: err.message }), 'err');
       noteIfDisconnected(err);
@@ -1396,7 +1415,7 @@ $('btn-job-print').addEventListener('click', () => startPrint(async () => {
   await renderJobList();
   log(t('Printing batch ({items} items / {labels} labels / {sets} set(s))',
     { items: jobItems.length, labels: pages.length * sets, sets }));
-  return { pages, opts: printOptions(sets), what: t('Batch') };
+  return { pages, opts: printOptions(sets, $('job-half-cut').value), what: t('Batch') };
 }));
 
 $('btn-print-mobile').addEventListener('click', () => $('btn-print').click());
@@ -1454,7 +1473,7 @@ $('btn-job-save').addEventListener('click', () => {
     printer: $('printer').value,
     tapeCode: Number($('tape').value),
     tapeCut: Number($('tape-cut').value),
-    halfCut: Number($('half-cut').value),
+    halfCut: Number($('job-half-cut').value),
     leadingHalfCut: Number($('lead-cut').value),
     density: Number($('density').value),
     sets: clampCount($('job-sets').value),
@@ -1486,7 +1505,7 @@ $('job-file').addEventListener('change', async (e) => {
       $('tape').value = String(loaded.tapeCode);
     }
     $('tape-cut').value = String(loaded.print.tapeCut);
-    $('half-cut').value = String(loaded.print.halfCut);
+    $('job-half-cut').value = String(loaded.print.halfCut);
     $('lead-cut').value = String(loaded.print.leadingHalfCut);
     $('density').value = String(loaded.print.density);
     $('job-sets').value = String(loaded.print.sets);
@@ -1762,7 +1781,9 @@ languageEvents.addEventListener('change', relocalize);
 // The label being edited (design + print settings) and the batch are kept in localStorage,
 // so a reload or a closed tab doesn't lose them. Nothing is saved until they are restored.
 
-const PRINT_SETTING_IDS = ['copies', 'density', 'tape-cut', 'lead-cut', 'half-cut', 'job-sets'];
+// Stored drafts may also have 'half-cut', from when one setting did both and was off by default.
+// It is ignored, so those browsers get the new default too.
+const PRINT_SETTING_IDS = ['copies', 'density', 'tape-cut', 'lead-cut', 'copies-half-cut', 'job-sets', 'job-half-cut'];
 let saveReady = false;
 let saveTimer = null;
 let savedBatch = null;

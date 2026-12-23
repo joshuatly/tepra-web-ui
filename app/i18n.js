@@ -87,7 +87,8 @@ export const JA = {
   'Leading blank': '先頭の余白',
   'Half cut (easy-peel tab)': 'ハーフカット（はがしやすいつまみ）',
   'Cut off': '切り落とす',
-  'Half cut between labels (backing stays joined)': 'ラベル間をハーフカット（台紙はつながったまま）',
+  'Half cut between copies (backing stays joined)': '同じラベルの間をハーフカット（台紙はつながったまま）',
+  'Half cut between labels': 'ラベル間をハーフカット',
   'Off': 'しない',
   'On': 'する',
   'Dither (for photos)': '誤差拡散で2値化（写真向け）',
@@ -223,6 +224,13 @@ export const JA = {
   'Sending to printer': 'プリンタへ送信中',
   '{what} printed': '{what}を送信しました',
   'Print cancelled': '印刷を中止しました',
+  'Stopped. Labels already sent to the printer may still print.':
+    '中止しました。プリンタに送信済みのラベルは印刷されることがあります。',
+  'Too late to cancel: the printer already has all the labels and will print them.':
+    '中止できませんでした。プリンタはすべてのラベルを受信済みで、このまま印刷します。',
+  'Not cancelled: the server has not started this print yet. Press Cancel again in a moment.':
+    'まだ中止していません。サーバーがこの印刷を始めていないので、少し待ってからもう一度「中止」を押してください。',
+  'Could not cancel: {error}': '中止できませんでした: {error}',
   'Print failed: {error}': '印刷に失敗: {error}',
   'Nothing printable for this tape width': '印字できる版下がありません',
   'The batch is empty': 'ジョブが空です',

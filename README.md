@@ -107,6 +107,9 @@ The progress bar follows the job until the printer says it's finished. If someth
 (cover open, no tape, the wrong tape width for the label), you get a message instead of a wasted
 label.
 
+**Cancel** only helps until the labels have been sent, which takes a moment. After that the printer
+prints all of them, and the page tells you so.
+
 ## Making labels
 
 ### Sections
@@ -158,6 +161,10 @@ To print several different labels in one go:
 2. Set the number of copies per item, and reorder with the arrows.
 3. Press **Print batch**. **Sets** prints the whole batch that many times.
 
+The labels of a batch come out on one strip: the printer half-cuts between them (through the label,
+not the backing) and cuts the tape off at the end. Set **Half cut between labels** to *Off* to get
+separate pieces. It needs *Cut: After each label*, and a printer with a half cutter.
+
 **Save batch** downloads the batch as a JSON file, and **Open batch** loads it back. Items keep
 only the design, so a batch made for 12 mm tape prints just as well on 18 mm. **Load selected
 into editor** and **Overwrite selected** let you change an item.
@@ -174,7 +181,7 @@ or a closed tab doesn't lose them.
 | **Copies** | How many of this label to print |
 | **Cut** | *After each label*, *After the whole job*, or *Don't cut* |
 | **Leading blank** | The printer feeds some blank tape before the first label. *Half cut* leaves it on as an easy-peel tab (default); *Cut off* removes it |
-| **Half cut between labels** | Cuts through the label but not the backing, so the labels stay joined on one strip |
+| **Half cut between copies** | With several copies of one label: cuts through the label but not the backing, so they stay joined on one strip and are easy to peel (default). *Off* cuts them apart. A batch has its own setting, see above |
 | **Density** | -5 (lighter) to +5 (darker) |
 | **More settings** | Line spacing, side padding, leading tape margin, dither, flip vertically |
 

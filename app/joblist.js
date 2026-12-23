@@ -176,7 +176,7 @@ export function parseJob(text) {
     tapeCode: Number.isFinite(Number(data.tapeCode)) ? Number(data.tapeCode) : null,
     print: {
       tapeCut: num(print.tapeCut, 0, 2, 0),
-      halfCut: num(print.halfCut, 0, 1, 0),
+      halfCut: num(print.halfCut, 0, 1, 1),
       leadingHalfCut: num(print.leadingHalfCut, 0, 1, 1),
       density: num(print.density, -5, 5, 0),
       sets: clampCount(print.sets),
