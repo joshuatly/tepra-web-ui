@@ -12,6 +12,7 @@
 //   TEPRA_PRINTERS      pre-configured network printers, e.g. "Label=192.168.1.50"
 //   TEPRA_BLUETOOTH=0   disable the Bluetooth bridge entirely
 
+import crypto from 'node:crypto';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -118,8 +119,11 @@ function targetFrom(url) {
   const saved = store.find(ref);
   if (saved && !q.get('port')) return saved;
   const port = Number(q.get('port')) || saved?.port || DEFAULT_PORT;
-  if (!/^[A-Za-z0-9.:\-[\]]+$/.test(ref)) throw httpError(400, 'Invalid printer host');
-  return { host: ref, port, model: resolveModel(q.get('model') || saved?.model) };
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw httpError(400, 'Printer port must be 1-65535');
+  // ?printer=<id or name> stands for the saved address; ?host= is always taken as it is
+  const host = saved && q.get('printer') ? saved.host : ref;
+  if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) throw httpError(400, 'Invalid printer host');
+  return { host, port, model: resolveModel(q.get('model') || saved?.model) };
 }
 
 // ---- Bluetooth -------------------------------------------------------------
@@ -218,14 +222,25 @@ async function readJson(req) {
   try { return JSON.parse(text || '{}'); } catch { throw httpError(400, 'Invalid JSON body'); }
 }
 
-/** Compressed copies of large static files, keyed by path and size */
-const gzipCache = new Map();
-async function gzipCached(rel, data) {
-  const key = `${rel}:${data.length}`;
-  if (!gzipCache.has(key)) {
-    gzipCache.set(key, await promisify(zlib.gzip)(data, { level: 9 }));
-  }
-  return gzipCache.get(key);
+/** Static files ready to send, by path. Read again when the file changes. */
+const staticCache = new Map();
+
+async function loadStatic(rel) {
+  const file = path.join(ROOT, rel);
+  const { mtimeMs, size } = await fs.stat(file);
+  const cached = staticCache.get(rel);
+  if (cached && cached.mtimeMs === mtimeMs && cached.size === size) return cached;
+  const data = await fs.readFile(file);
+  const entry = {
+    mtimeMs,
+    size,
+    data,
+    gzip: size > 1024 ? await promisify(zlib.gzip)(data, { level: 9 }) : null,
+    // From the content, so it holds across restarts and new images. Weak: shared by both encodings.
+    etag: `W/"${crypto.createHash('sha1').update(data).digest('base64url')}"`,
+  };
+  staticCache.set(rel, entry);
+  return entry;
 }
 
 async function serveStatic(req, res, pathname) {
@@ -237,16 +252,19 @@ async function serveStatic(req, res, pathname) {
     return;
   }
   try {
-    let data = await fs.readFile(path.join(ROOT, rel));
-    const headers = {
-      'Content-Type': MIME[path.extname(rel)] || 'application/octet-stream',
-      'Cache-Control': 'no-cache',
-    };
-    // icons.json is ~2 MB and compresses to a quarter of that
-    if (data.length > 64 * 1024 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
-      data = await gzipCached(rel, data);
+    const file = await loadStatic(rel);
+    // no-cache: the browser asks every time, and gets a short 304 unless the file has changed
+    const headers = { 'Cache-Control': 'no-cache', ETag: file.etag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match']?.includes(file.etag)) {
+      res.writeHead(304, headers);
+      res.end();
+      return;
+    }
+    headers['Content-Type'] = MIME[path.extname(rel)] || 'application/octet-stream';
+    let { data } = file;
+    if (file.gzip && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+      data = file.gzip;
       headers['Content-Encoding'] = 'gzip';
-      headers.Vary = 'Accept-Encoding';
     }
     headers['Content-Length'] = data.length;
     res.writeHead(200, headers);
@@ -463,13 +481,23 @@ async function handleApi(req, res, url) {
 
 const args = parseArgs(process.argv.slice(2));
 const server = http.createServer(async (req, res) => {
-  const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+  let url;
+  // Only the path and the query are used, so the Host header is left out of it. This has to be
+  // caught: an error thrown here would stop the whole server, maybe in the middle of a print.
+  try { url = new URL(req.url, 'http://localhost'); } catch { json(res, 400, { error: 'Invalid URL' }); return; }
   if (url.pathname === '/healthz') { json(res, 200, { ok: true, version: VERSION }); return; }
   if (url.pathname.startsWith('/api/')) await handleApi(req, res, url);
   else await serveStatic(req, res, url.pathname);
 });
 // Long jobs keep the /net/print request open until the printer finishes
 server.requestTimeout = 0;
+
+server.on('error', (err) => {
+  console.error(err.code === 'EADDRINUSE'
+    ? `Port ${args.port} is already in use. Pick another one with PORT or --port.`
+    : `Server error: ${err.message}`);
+  process.exit(1);
+});
 
 server.listen(args.port, args.host, async () => {
   const btError = await bluetoothUnavailableReason();
@@ -482,7 +510,10 @@ for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, async () => {
     for (const p of netPrinters.values()) p.cancel();
     await disconnect().catch(() => {});
-    server.close(() => process.exit(0));
-    setTimeout(() => process.exit(0), 1500);
+    setTimeout(() => process.exit(0), 1500); // open event streams keep the server from closing
+    await new Promise((r) => server.close(r));
+    // A cancelled job still has to unlock the printer; without that it stays locked for later jobs
+    while ([...netPrinters.values()].some((p) => p.busy)) await new Promise((r) => setTimeout(r, 50));
+    process.exit(0);
   });
 }

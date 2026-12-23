@@ -20,7 +20,7 @@ import {
   queryLocalFamilies, knownFamilies, sortFamilies, ensureFontLoaded,
 } from './fonts.js';
 import {
-  createItem, itemLabel, normalizeDesign, serializeJob, parseJob,
+  createItem, itemLabel, normalizeDesign, serializeJob, parseJob, clampCount,
 } from './joblist.js';
 import { BackendLink } from './backend.js';
 import { NetworkLink } from './netlink.js';
@@ -67,6 +67,7 @@ function getNetLink() {
     netLink = new NetworkLink();
     netLink.addEventListener('log', (e) => log(e.detail.message, e.detail.kind));
     netLink.addEventListener('status', (e) => {
+      notAnswering = false;
       showStatus(e.detail);
       matchLoadedTape(e.detail);
     });
@@ -435,18 +436,27 @@ function invalidateJobPages() {
 }
 
 async function itemPage(item) {
-  if (!itemPageCache.has(item.id)) itemPageCache.set(item.id, await buildItemPage(item));
-  return itemPageCache.get(item.id);
+  if (itemPageCache.has(item.id)) return itemPageCache.get(item.id);
+  // Drawing the first icon replaces the cache (see ensureIcons), so return what was drawn
+  // rather than look it up, and only then pick the cache to keep it in.
+  const built = await buildItemPage(item);
+  itemPageCache.set(item.id, built);
+  return built;
 }
+
+let jobListRender = 0;
 
 /** 一覧を組み直して、合計枚数とテープ長を出す */
 async function renderJobList() {
   const list = $('job-list');
-  const dpi = currentPrinter().resolution;
+  const render = ++jobListRender;
 
   const built = [];
-  for (const item of jobItems) built.push(await itemPage(item));
+  for (const item of [...jobItems]) built.push(await itemPage(item));
+  // The items may have changed while these were drawn; whoever changed them redraws the list
+  if (render !== jobListRender) return;
 
+  const dpi = currentPrinter().resolution;
   list.replaceChildren(...jobItems.map((item, index) => {
     const page = built[index];
     const li = document.createElement('li');
@@ -483,7 +493,7 @@ async function renderJobList() {
     copies.title = t('Copies');
     copies.addEventListener('click', (e) => e.stopPropagation());
     copies.addEventListener('change', () => {
-      item.copies = Math.max(1, Math.min(99, Number(copies.value) || 1));
+      item.copies = clampCount(copies.value);
       copies.value = String(item.copies);
       updateJobSummary();
     });
@@ -538,7 +548,7 @@ function updateJobSummary(built = null) {
   if (built) lastJobBuild = built;
   scheduleSave();
   const has = jobItems.length > 0;
-  const sets = Math.max(1, Number($('job-sets').value) || 1);
+  const sets = clampCount($('job-sets').value);
   const labels = jobItems.reduce((n, it) => n + it.copies, 0) * sets;
 
   let text = has ? t('{items} item(s) / {labels} label(s)', { items: jobItems.length, labels }) : t('(empty)');
@@ -741,7 +751,7 @@ async function buildItemPage(item) {
   return rasterize(spec, item.design);
 }
 
-function printOptions(copies = Math.max(1, Number($('copies').value) || 1)) {
+function printOptions(copies = clampCount($('copies').value)) {
   const printer = currentPrinter();
   return {
     copies,
@@ -857,7 +867,10 @@ function updatePrinterSummary() {
   if (!on) { el.textContent = ''; return; }
   const parts = [];
   const s = shownStatus;
-  if (s) {
+  if (notAnswering) {
+    parts.push(t('No response'));
+    el.classList.add('has-error');
+  } else if (s) {
     const code = deviceErrorCode(s);
     if (code !== 0) {
       parts.push(DEVICE_ERROR[code] ? t(DEVICE_ERROR[code]) : t('Unknown ({code})', { code }));
@@ -1022,6 +1035,8 @@ function matchLoadedTape(status) {
 }
 
 let pollTimer = null;
+/** The last poll of the connected Wi-Fi printer failed, so what it reported before is out of date */
+let notAnswering = false;
 
 /** Wi-Fi printers don't push status, so poll it while connected and idle. */
 function startStatusPolling() {
@@ -1031,7 +1046,10 @@ function startStatusPolling() {
     try {
       await active.fetchStatus();
     } catch (err) {
+      if (!active || notAnswering) return; // say it once, until the printer answers again
+      notAnswering = true;
       log(t('Status poll failed: {error}', { error: err.message }), 'warn');
+      updatePrinterSummary();
     }
   }, 15000);
 }
@@ -1039,6 +1057,7 @@ function startStatusPolling() {
 function stopStatusPolling() {
   if (pollTimer) clearInterval(pollTimer);
   pollTimer = null;
+  notAnswering = false;
 }
 
 document.addEventListener('visibilitychange', () => {
@@ -1136,9 +1155,11 @@ $('btn-scan').addEventListener('click', async () => {
         + 'Pair the printer in the OS settings first.'), 'warn', { toast: true });
       return;
     }
-    select.innerHTML = devices
-      .map((d) => `<option value="${d.id}">${d.likely ? '★ ' : ''}${d.name}${d.detail ? ` — ${d.detail}` : ''}</option>`)
-      .join('');
+    // Names come from the devices themselves, so build the list without innerHTML
+    select.replaceChildren(...devices.map((d) => Object.assign(document.createElement('option'), {
+      value: d.id,
+      textContent: `${d.likely ? '★ ' : ''}${d.name}${d.detail ? ` — ${d.detail}` : ''}`,
+    })));
     log(t('Found {n} device(s)', { n: devices.length }), 'ok');
     autoSelectModelFromDevice();
   } catch (err) {
@@ -1293,8 +1314,29 @@ async function runNetworkPrint(pages, opts) {
   link.fetchStatus().catch(() => {});
 }
 
-async function runPrint(pages, opts, what) {
+/**
+ * Runs a print from the click to the end. `prepare` draws the label or batch and returns
+ * { pages, opts, what }, or null when there is nothing to print.
+ *
+ * Preparing can take seconds (the first icon loads icons.json), so it already counts as
+ * printing: a second click must not start a second job, and Cancel must work.
+ */
+async function startPrint(prepare) {
+  if (printing) return;
+  let cancelled = false;
+  currentJob = { cancel: () => { cancelled = true; } };
   setPrinting(true);
+  try {
+    const job = await prepare();
+    if (cancelled) log(t('Print cancelled'), 'warn');
+    else if (job) await runPrint(job);
+  } finally {
+    currentJob = null;
+    setPrinting(false);
+  }
+}
+
+async function runPrint({ pages, opts, what }) {
   try {
     if (active.kind === 'network') {
       await runNetworkPrint(pages, opts);
@@ -1312,32 +1354,29 @@ async function runPrint(pages, opts, what) {
       noteIfDisconnected(err);
     }
   } finally {
-    currentJob = null;
-    setPrinting(false);
     setProgress(0, 0, '');
-    updateJobSummary();
   }
 }
 
-$('btn-print').addEventListener('click', async () => {
+$('btn-print').addEventListener('click', () => startPrint(async () => {
   // フォントが未読み込みのまま描くと canvas が黙って代替フォントに差し替える。
   // 印字は取り返しがつかないので、ここで必ず読み込みを待ってから版下を作り直す。
   await ensureFontLoaded(`16px ${cssFamily($('font').value)}`, $('text').value || FONT_SAMPLE);
   // アイコンも同じ。読み込み前に描くと空白のまま印字される。
-  if (!await ensureIcons($('text').value)) return;
+  if (!await ensureIcons($('text').value)) return null;
   const built = buildPage();
   lastRender = built;
-  if (!built) { log(t('Nothing printable for this tape width'), 'err'); return; }
-  if (!printableModel()) return;
+  if (!built) { log(t('Nothing printable for this tape width'), 'err'); return null; }
+  if (!printableModel()) return null;
 
-  await runPrint([built.page], printOptions(), t('Label'));
-});
+  return { pages: [built.page], opts: printOptions(), what: t('Label') };
+}));
 
-$('btn-job-print').addEventListener('click', async () => {
-  if (!jobItems.length) { log(t('The batch is empty'), 'warn', { toast: true }); return; }
-  if (!printableModel()) return;
+$('btn-job-print').addEventListener('click', () => startPrint(async () => {
+  if (!jobItems.length) { log(t('The batch is empty'), 'warn', { toast: true }); return null; }
+  if (!printableModel()) return null;
 
-  const sets = Math.max(1, Math.min(99, Number($('job-sets').value) || 1));
+  const sets = clampCount($('job-sets').value);
   const pages = [];
   const skipped = [];
   for (const item of jobItems) {
@@ -1352,13 +1391,13 @@ $('btn-job-print').addEventListener('click', async () => {
   if (skipped.length) {
     log(t('Skipping items that do not fit this tape width: {items}', { items: skipped.join(', ') }), 'warn', { toast: true });
   }
-  if (!pages.length) { log(t('No printable items'), 'err'); return; }
+  if (!pages.length) { log(t('No printable items'), 'err'); return null; }
 
   await renderJobList();
   log(t('Printing batch ({items} items / {labels} labels / {sets} set(s))',
     { items: jobItems.length, labels: pages.length * sets, sets }));
-  await runPrint(pages, printOptions(sets), t('Batch'));
-});
+  return { pages, opts: printOptions(sets), what: t('Batch') };
+}));
 
 $('btn-print-mobile').addEventListener('click', () => $('btn-print').click());
 
@@ -1369,7 +1408,7 @@ $('btn-cancel').addEventListener('click', () => {
 // ---- ジョブの操作 -------------------------------------------------------
 
 $('btn-job-add').addEventListener('click', async () => {
-  const item = createItem(readDesignFromUI(), { copies: Math.max(1, Number($('copies').value) || 1) });
+  const item = createItem(readDesignFromUI(), { copies: $('copies').value });
   jobItems.push(item);
   selectedItemId = item.id;
   await renderJobList();
@@ -1405,6 +1444,10 @@ $('btn-job-clear').addEventListener('click', async () => {
 });
 
 $('job-sets').addEventListener('input', () => updateJobSummary());
+// Show the number that will really be printed when something outside 1-99 was typed
+for (const id of ['copies', 'job-sets']) {
+  $(id).addEventListener('change', () => { $(id).value = String(clampCount($(id).value)); });
+}
 
 $('btn-job-save').addEventListener('click', () => {
   const json = serializeJob(jobItems, {
@@ -1414,7 +1457,7 @@ $('btn-job-save').addEventListener('click', () => {
     halfCut: Number($('half-cut').value),
     leadingHalfCut: Number($('lead-cut').value),
     density: Number($('density').value),
-    sets: Math.max(1, Number($('job-sets').value) || 1),
+    sets: clampCount($('job-sets').value),
   });
   const blob = new Blob([json], { type: 'application/json' });
   const a = document.createElement('a');
@@ -1499,6 +1542,11 @@ $('image').addEventListener('change', async (e) => {
     });
     labelImage = await loadImage(dataUrl);
     labelImageUrl = normalizeDesign({ imageDataUrl: dataUrl }).imageDataUrl;
+    if (!labelImageUrl && file.type !== 'image/svg+xml') {
+      // Usually a photo over the size limit. A scaled-down copy still has more dots than any
+      // tape. Not for SVG: a small one would come out blurred, so that keeps the warning below.
+      labelImageUrl = normalizeDesign({ imageDataUrl: await inlineImageUrl(file) }).imageDataUrl;
+    }
     if (!labelImageUrl) {
       log(t('This format cannot be saved in a batch (PNG / JPEG / GIF / WebP / BMP only). '
         + 'It still works for the current label.'), 'warn');
@@ -1764,11 +1812,10 @@ function readStored(key) {
 
 async function restoreSession() {
   const draft = readStored('draft');
-  if (draft?.design) {
-    const design = normalizeDesign(draft.design);
-    if (isTranslationOf(design.text, DEFAULT_TEXT)) design.text = t(DEFAULT_TEXT);
-    await applyDesignToUI(design);
-  }
+  const batch = readStored('batch');
+
+  // Everything that needs no waiting goes first. Loading images, fonts and icons can take
+  // seconds, and what the user changes meanwhile must not be overwritten.
   for (const id of PRINT_SETTING_IDS) {
     const value = draft?.print?.[id];
     if (typeof value !== 'string') continue;
@@ -1777,14 +1824,18 @@ async function restoreSession() {
       el.value = value;
     }
   }
-
-  const batch = readStored('batch');
   if (Array.isArray(batch) && batch.length) {
     savedBatch = JSON.stringify(batch);
     jobItems = batch.slice(0, 500).map((it) => createItem(it.design, { name: it.name, copies: it.copies }));
-    for (const item of jobItems) {
-      await ensureFontLoaded(`16px ${cssFamily(item.design.fontFamily)}`, item.design.text || FONT_SAMPLE);
-    }
+  }
+
+  if (draft?.design) {
+    const design = normalizeDesign(draft.design);
+    if (isTranslationOf(design.text, DEFAULT_TEXT)) design.text = t(DEFAULT_TEXT);
+    await applyDesignToUI(design);
+  }
+  for (const item of jobItems) {
+    await ensureFontLoaded(`16px ${cssFamily(item.design.fontFamily)}`, item.design.text || FONT_SAMPLE);
   }
 }
 

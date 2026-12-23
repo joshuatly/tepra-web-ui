@@ -3,11 +3,14 @@
 // Run: node test/network.test.mjs
 
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import zlib from 'node:zlib';
 import { buildNetworkJobBytes, TapeCut } from '../app/protocol.js';
 import { findPrinter } from '../app/models.js';
 import { makePacket, parsePacket, parseNetworkStatus, NetworkPrinter, isBusy } from '../server/network.js';
-import { parseEnvPrinters, normalizePrinter } from '../server/printers.js';
+import { parseEnvPrinters, normalizePrinter, PrinterStore } from '../server/printers.js';
 import { decodePng } from '../server/png.js';
 import { imageToPage } from '../server/imageprint.js';
 import dgram from 'node:dgram';
@@ -134,6 +137,20 @@ await test('TEPRA_PRINTERS parsing', () => {
   assert.throws(() => normalizePrinter({ host: '1.2.3.4', port: 70000 }));
 });
 
+await test('printers saved at the same time are all kept', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tepra-store-'));
+  try {
+    const store = new PrinterStore(dir);
+    const hosts = ['10.0.0.1', '10.0.0.2', '10.0.0.3'];
+    await Promise.all(hosts.map((host) => store.add({ host })));
+    const reread = new PrinterStore(dir);
+    await reread.load();
+    assert.deepEqual(reread.list().map((p) => p.host), hosts);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 // ---- PNG ---------------------------------------------------------------------
 
 function crc32(buf) {
@@ -186,6 +203,14 @@ await test('PNG: palette with tRNS', () => {
   const img = decodePng(makePng(2, 1, 3, 8, [Buffer.from([0, 0, 1])], [plte, trns]));
   assert.deepEqual([...img.gray], [255, 255]);
   assert.throws(() => decodePng(Buffer.from('GIF89a')));
+});
+
+await test('PNG: data that unpacks to far more than the image is refused', () => {
+  const bomb = makePng(10, 10, 0, 8, [Buffer.alloc(50e6)]);
+  assert.throws(() => decodePng(bomb), /larger than/);
+  // a little too much data has always been accepted
+  const padded = decodePng(makePng(2, 1, 0, 8, [Buffer.from([0, 7, 9]), Buffer.alloc(100)]));
+  assert.deepEqual([...padded.gray], [7, 9]);
 });
 
 await test('imageToPage centres small images and scales big ones', () => {
@@ -267,6 +292,24 @@ await test('an error reported only in ER2 refuses the job', async () => {
     await assert.rejects(printer.print(smallJob(), { tapeCode: 4 }), /Tape end/);
     assert.equal(fake.state.locked, false);
     assert.equal(fake.state.jobs.length, 0);
+  } finally {
+    await fake.close();
+  }
+});
+
+await test('Cancel works when the printer has stopped answering', async () => {
+  const silent = [];
+  const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 1000, silent });
+  try {
+    const printer = new NetworkPrinter('127.0.0.1', { ...fastOpts(PORT + 7), timeoutMs: 50 });
+    const job = printer.print(smallJob(), { tapeCode: 4 }).then(() => 'done', (err) => err.name);
+    for (let i = 0; i < 100 && !fake.state.jobs.length; i++) await new Promise((r) => setTimeout(r, 20));
+    silent.push(0x0001, 0x0003); // switched off mid-job
+    await new Promise((r) => setTimeout(r, 700)); // past the first poll
+    assert.equal(printer.cancel(), true);
+    const result = await Promise.race([job, new Promise((r) => setTimeout(() => r('still running'), 3000))]);
+    assert.equal(result, 'PrintCancelled');
+    assert.equal(printer.busy, false);
   } finally {
     await fake.close();
   }

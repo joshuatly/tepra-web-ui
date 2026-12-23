@@ -289,7 +289,7 @@ Wi-Fi 印刷に実行時の npm 依存はありません。`bluetooth-serial-por
 | `server/index.js` | HTTP サーバー、API、状態とログを流す Server-Sent Events |
 | `server/network.js` | SR5900P の Wi-Fi / LAN プロトコル |
 | `server/rfcomm.js`, `server/native/` | Bluetooth ブリッジ（macOS 用ヘルパーは Swift） |
-| `test/` | ユニットテストと SR5900P のエミュレータ |
+| `test/` | ユニット・サーバー・ブラウザのテストと SR5900P のエミュレータ |
 | `PROTOCOL.md` | コマンドの詳しい資料 |
 
 ### プリンタなしで試す
@@ -308,11 +308,19 @@ TEPRA_PRINTERS="Fake=127.0.0.1:19100" npm start
 この README のスクリーンショットは、このエミュレータにつないで撮ったものです。
 
 ```bash
-npm test                                   # プロトコル, パケット, PNG, 印刷セッション, i18n, 文字レイアウト
+npm test                                   # プロトコル, パケット, PNG, 印刷セッション, サーバー, i18n, 文字レイアウト
+npm run test:ui                            # 実際のブラウザで画面を操作するテスト（Playwright が必要、下記）
 npm run netprobe -- 192.168.1.50           # 実機と通信：状態を見るだけで印刷はしない
 npm run netprobe -- 192.168.1.50 --test    # 30 mm のテストパターンを印刷
 npm run netprobe -- 192.168.1.50 --test --lead cut --t-margin   # 比較用：以前のカット動作
 npm run netprobe -- --discover
+```
+
+`npm run test:ui` は、エミュレータをつないだ状態で Chromium の画面を操作して確かめます。Playwright は
+このプロジェクトの依存に含めていないので、先に入れてください。
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
 ```
 
 実機での最初の確認には `npm run netprobe` がいちばん手軽です。20 バイトの生の状態と、テープを

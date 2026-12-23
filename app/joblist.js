@@ -36,6 +36,11 @@ function num(value, min, max, fallback) {
   return Math.min(max, Math.max(min, n));
 }
 
+/** 枚数・セット数。画面の入力欄は max より大きい数も打てるので、使う前に必ず通す */
+export function clampCount(value) {
+  return Math.round(num(value, 1, 99, 1));
+}
+
 function oneOf(value, allowed, fallback) {
   return allowed.includes(value) ? value : fallback;
 }
@@ -108,7 +113,7 @@ export function createItem(design, opts = {}) {
   return {
     id: newId(),
     name: str(opts.name, 80),
-    copies: Math.round(num(opts.copies, 1, 99, 1)),
+    copies: clampCount(opts.copies),
     design: normalizeDesign(design),
   };
 }
@@ -174,7 +179,7 @@ export function parseJob(text) {
       halfCut: num(print.halfCut, 0, 1, 0),
       leadingHalfCut: num(print.leadingHalfCut, 0, 1, 1),
       density: num(print.density, -5, 5, 0),
-      sets: Math.round(num(print.sets, 1, 99, 1)),
+      sets: clampCount(print.sets),
     },
   };
 }

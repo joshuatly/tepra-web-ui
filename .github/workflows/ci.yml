@@ -8,9 +8,27 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [18, 22] # the oldest the README promises, and the one in the Docker image
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+      - run: npm test
+
+  # The page in Chromium, against the fake printer
+  test-ui:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm test
+      # Not a dependency of the project. The version is fixed so that a new release cannot break CI;
+      # --omit=optional skips building the Bluetooth package, which the tests do not use.
+      - run: npm install --no-save --omit=optional playwright@1.63.0
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:ui

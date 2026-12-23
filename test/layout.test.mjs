@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import {
   parseSections, parseRuns, iconIds, imageKeys, layoutSections, ICON_TOKEN,
 } from '../app/layout.js';
-import { normalizeDesign } from '../app/joblist.js';
+import { normalizeDesign, clampCount } from '../app/joblist.js';
 
 let passed = 0;
 let failed = 0;
@@ -127,6 +127,11 @@ test('saved designs keep only the images the text uses', () => {
   assert.deepEqual(d.images, { 1: png });
   assert.deepEqual(normalizeDesign({ text: 'x' }).images, {});
   assert.deepEqual(normalizeDesign({ text: '[img:1]', images: 'nope' }).images, {});
+});
+
+test('copies and sets stay whole numbers from 1 to 99', () => {
+  const cases = [['3', 3], ['1000', 99], ['0', 1], ['-4', 1], ['', 1], ['abc', 1], ['2.5', 3], [undefined, 1]];
+  for (const [typed, count] of cases) assert.equal(clampCount(typed), count, String(typed));
 });
 
 test('a fixed length shrinks the text to fit', () => {

@@ -450,6 +450,7 @@ export class NetworkPrinter extends EventEmitter {
         s = await this.status();
       } catch (err) {
         this.log(`Status poll failed: ${err.message}`, 'warn');
+        this._checkCancel();
         await sleep(1000);
         continue;
       }

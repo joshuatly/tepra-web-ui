@@ -68,6 +68,7 @@ export class PrinterStore {
     this.file = path.join(dataDir, 'printers.json');
     this.env = parseEnvPrinters(envValue);
     this.saved = [];
+    this._writing = Promise.resolve();
   }
 
   async load() {
@@ -82,11 +83,16 @@ export class PrinterStore {
     }
   }
 
-  async _persist() {
-    await fs.mkdir(path.dirname(this.file), { recursive: true });
-    const tmp = `${this.file}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify({ printers: this.saved }, null, 2));
-    await fs.rename(tmp, this.file);
+  /** Writes run one after another: two at once would rename the same .tmp file away from each other */
+  _persist() {
+    const write = async () => {
+      await fs.mkdir(path.dirname(this.file), { recursive: true });
+      const tmp = `${this.file}.tmp`;
+      await fs.writeFile(tmp, JSON.stringify({ printers: this.saved }, null, 2));
+      await fs.rename(tmp, this.file);
+    };
+    this._writing = this._writing.then(write, write);
+    return this._writing;
   }
 
   list() {
