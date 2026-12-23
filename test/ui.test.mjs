@@ -218,6 +218,21 @@ await test('changes made while the stored label loads are kept', {
   assert.equal(await page.locator('#job-list li').count(), 2, 'the stored item and the added one');
 });
 
+await test('a Bluetooth device name is shown as text', {}, async (page) => {
+  const name = '<img src=x onerror="document.title=1">';
+  await page.route('**/api/state', async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({ json: { ...await res.json(), rfcomm: true, rfcommError: null } });
+  });
+  await page.route('**/api/devices', (route) => route.fulfill({ json: { devices: [{ id: 'a"b', name, detail: 'ch 6', likely: true }] } }));
+  await open(page);
+  await page.check('input[name=conn-kind][value=bluetooth]');
+  await page.click('#btn-scan');
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Found 1 device'));
+  assert.equal(await page.locator('#device option').textContent(), `★ ${name} — ch 6`);
+  assert.equal(await page.inputValue('#device'), 'a"b');
+});
+
 await browser.close();
 server.kill();
 await fake.close();

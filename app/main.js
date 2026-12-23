@@ -1145,9 +1145,11 @@ $('btn-scan').addEventListener('click', async () => {
         + 'Pair the printer in the OS settings first.'), 'warn', { toast: true });
       return;
     }
-    select.innerHTML = devices
-      .map((d) => `<option value="${d.id}">${d.likely ? '★ ' : ''}${d.name}${d.detail ? ` — ${d.detail}` : ''}</option>`)
-      .join('');
+    // Names come from the devices themselves, so build the list without innerHTML
+    select.replaceChildren(...devices.map((d) => Object.assign(document.createElement('option'), {
+      value: d.id,
+      textContent: `${d.likely ? '★ ' : ''}${d.name}${d.detail ? ` — ${d.detail}` : ''}`,
+    })));
     log(t('Found {n} device(s)', { n: devices.length }), 'ok');
     autoSelectModelFromDevice();
   } catch (err) {
