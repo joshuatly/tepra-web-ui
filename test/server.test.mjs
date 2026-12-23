@@ -83,6 +83,19 @@ await test('an impossible printer port gets a 400 and the server keeps running',
   assert.equal((await request('/healthz')).status, 200);
 });
 
+// ---- Printers -------------------------------------------------------------------
+
+await test('a saved printer is found by name when a port is given too', async () => {
+  const fake = await startFakePrinter({ port: PRINTER_PORT, quiet: true });
+  try {
+    const res = await request(`/api/net/status?printer=Kitchen&port=${PRINTER_PORT}`);
+    assert.equal(res.status, 200, res.body.toString());
+    assert.equal(JSON.parse(res.body).host, '127.0.0.1');
+  } finally {
+    await fake.close();
+  }
+});
+
 // ---- Shutdown -------------------------------------------------------------------
 
 await test('stopping the server mid-print releases the printer, even with no browser connected', async () => {

@@ -119,8 +119,10 @@ function targetFrom(url) {
   if (saved && !q.get('port')) return saved;
   const port = Number(q.get('port')) || saved?.port || DEFAULT_PORT;
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw httpError(400, 'Printer port must be 1-65535');
-  if (!/^[A-Za-z0-9.:\-[\]]+$/.test(ref)) throw httpError(400, 'Invalid printer host');
-  return { host: ref, port, model: resolveModel(q.get('model') || saved?.model) };
+  // ?printer=<id or name> stands for the saved address; ?host= is always taken as it is
+  const host = saved && q.get('printer') ? saved.host : ref;
+  if (!/^[A-Za-z0-9.:\-[\]]+$/.test(host)) throw httpError(400, 'Invalid printer host');
+  return { host, port, model: resolveModel(q.get('model') || saved?.model) };
 }
 
 // ---- Bluetooth -------------------------------------------------------------
