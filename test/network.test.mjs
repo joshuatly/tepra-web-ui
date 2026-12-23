@@ -205,6 +205,14 @@ await test('PNG: palette with tRNS', () => {
   assert.throws(() => decodePng(Buffer.from('GIF89a')));
 });
 
+await test('PNG: data that unpacks to far more than the image is refused', () => {
+  const bomb = makePng(10, 10, 0, 8, [Buffer.alloc(50e6)]);
+  assert.throws(() => decodePng(bomb), /larger than/);
+  // a little too much data has always been accepted
+  const padded = decodePng(makePng(2, 1, 0, 8, [Buffer.from([0, 7, 9]), Buffer.alloc(100)]));
+  assert.deepEqual([...padded.gray], [7, 9]);
+});
+
 await test('imageToPage centres small images and scales big ones', () => {
   const model = findPrinter('TEPRA PRO SR5900P');
   const small = { width: 10, height: 10, gray: new Uint8ClampedArray(100) };
@@ -289,6 +297,24 @@ await test('an error reported only in ER2 refuses the job', async () => {
   }
 });
 
+await test('Cancel works when the printer has stopped answering', async () => {
+  const silent = [];
+  const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 60000, silent });
+  try {
+    const printer = new NetworkPrinter('127.0.0.1', { ...fastOpts(PORT + 7), timeoutMs: 50 });
+    const job = printer.print(smallJob(), { tapeCode: 4 }).then(() => 'done', (err) => err.name);
+    for (let i = 0; i < 100 && !fake.state.jobs.length; i++) await new Promise((r) => setTimeout(r, 20));
+    silent.push(0x0001, 0x0003); // switched off mid-job
+    await new Promise((r) => setTimeout(r, 700)); // past the first poll
+    assert.equal(printer.cancel(), true);
+    const result = await Promise.race([job, new Promise((r) => setTimeout(() => r('still running'), 3000))]);
+    assert.equal(result, 'PrintCancelled');
+    assert.equal(printer.busy, false);
+  } finally {
+    await fake.close();
+  }
+});
+
 await test('a late reply to another command is not taken as the answer', async () => {
   // an idle status arriving just before the lock reply used to be read as a refused lock
   const fake = await startFakePrinter({
@@ -314,24 +340,6 @@ await test('a reply from another host is ignored', async () => {
     stranger.bind(0, '127.0.0.2', () => resolve(true));
   });
   if (!bound) { console.log('  (skipped: 127.0.0.2 is not available)'); return; }
-await test('Cancel works when the printer has stopped answering', async () => {
-  const silent = [];
-  const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 60000, silent });
-  try {
-    const printer = new NetworkPrinter('127.0.0.1', { ...fastOpts(PORT + 7), timeoutMs: 50 });
-    const job = printer.print(smallJob(), { tapeCode: 4 }).then(() => 'done', (err) => err.name);
-    for (let i = 0; i < 100 && !fake.state.jobs.length; i++) await new Promise((r) => setTimeout(r, 20));
-    silent.push(0x0001, 0x0003); // switched off mid-job
-    await new Promise((r) => setTimeout(r, 700)); // past the first poll
-    assert.equal(printer.cancel(), true);
-    const result = await Promise.race([job, new Promise((r) => setTimeout(() => r('still running'), 3000))]);
-    assert.equal(result, 'PrintCancelled');
-    assert.equal(printer.busy, false);
-  } finally {
-    await fake.close();
-  }
-});
-
   const fake = await startFakePrinter({
     port: PORT + 6, quiet: true, printMs: 50,
     beforeReply: (cmd, rinfo) => {

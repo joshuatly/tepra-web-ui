@@ -53,9 +53,16 @@ export function decodePng(buf) {
   if (!width || !height || width * height > MAX_PIXELS) throw new Error('PNG is empty or too large');
   if (colorType === 3 && !palette) throw new Error('Palette PNG without PLTE');
 
-  const raw = zlib.inflateSync(Buffer.concat(idat));
   const bpp = Math.max(1, (channels * depth) >> 3);           // bytes per pixel for filtering
   const stride = (width * channels * depth + 7) >> 3;
+  // Capped (with some slack for sloppy encoders), so a small file cannot unpack to gigabytes
+  let raw;
+  try {
+    raw = zlib.inflateSync(Buffer.concat(idat), { maxOutputLength: height * (stride + 1) + 65536 });
+  } catch (err) {
+    if (err.code === 'ERR_BUFFER_TOO_LARGE') throw new Error('PNG data is larger than the image size it declares');
+    throw err;
+  }
   if (raw.length < height * (stride + 1)) throw new Error('PNG data is truncated');
 
   // Undo the per-row filters
