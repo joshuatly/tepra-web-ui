@@ -435,18 +435,27 @@ function invalidateJobPages() {
 }
 
 async function itemPage(item) {
-  if (!itemPageCache.has(item.id)) itemPageCache.set(item.id, await buildItemPage(item));
-  return itemPageCache.get(item.id);
+  if (itemPageCache.has(item.id)) return itemPageCache.get(item.id);
+  // Drawing the first icon replaces the cache (see ensureIcons), so return what was drawn
+  // rather than look it up, and only then pick the cache to keep it in.
+  const built = await buildItemPage(item);
+  itemPageCache.set(item.id, built);
+  return built;
 }
+
+let jobListRender = 0;
 
 /** 一覧を組み直して、合計枚数とテープ長を出す */
 async function renderJobList() {
   const list = $('job-list');
-  const dpi = currentPrinter().resolution;
+  const render = ++jobListRender;
 
   const built = [];
-  for (const item of jobItems) built.push(await itemPage(item));
+  for (const item of [...jobItems]) built.push(await itemPage(item));
+  // The items may have changed while these were drawn; whoever changed them redraws the list
+  if (render !== jobListRender) return;
 
+  const dpi = currentPrinter().resolution;
   list.replaceChildren(...jobItems.map((item, index) => {
     const page = built[index];
     const li = document.createElement('li');

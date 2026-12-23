@@ -84,6 +84,7 @@ async function capturePrints(page, delayMs = 0) {
   });
   return queries;
 }
+const jobMeta = (page) => page.locator('#job-list .job-meta').allTextContents();
 
 // ---- Tests --------------------------------------------------------------------
 
@@ -97,6 +98,37 @@ await test('connect, print and see it finish', {}, async (page) => {
   assert.equal(fake.state.jobs.length, jobs + 1);
   assert.equal(fake.state.jobs.at(-1).pages.length, 2);
   assert.ok(fake.state.jobs.at(-1).pages[0].rows.some((r) => r.some((b) => b)), 'the label is not blank');
+});
+
+await test('a restored batch item with an icon is drawn, not called unprintable', {
+  stored: { batch: [{ name: '', copies: 1, design: { text: '[tabler:plug] USB' } }] },
+}, async (page) => {
+  await open(page);
+  await page.waitForSelector('#job-list li');
+  assert.match((await jobMeta(page))[0], /mm$/);
+});
+
+await test('a slow batch redraw does not overwrite a newer one', {
+  iconDelayMs: 700,
+  stored: {
+    batch: [
+      { name: '', copies: 1, design: { text: '[tabler:plug] a much longer label with an icon' } },
+      { name: '', copies: 1, design: { text: 'B' } },
+    ],
+  },
+}, async (page) => {
+  await page.goto(URL_APP);
+  // The first redraw waits for the icons; ask for others while it does
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Ready'));
+  await page.click('#btn-job-add');
+  await page.waitForFunction(() => document.querySelectorAll('#job-list li').length === 3);
+  const before = await jobMeta(page);
+  await page.evaluate(() => {
+    document.querySelector('#tape').dispatchEvent(new Event('change')); // drops the drawn pages
+    document.querySelector('#job-list li .job-buttons button:last-child').click(); // removes the first item
+  });
+  await sleep(300);
+  assert.deepEqual(await jobMeta(page), before.slice(1));
 });
 
 await test('pressing Print twice while the icons load prints once', { iconDelayMs: 700 }, async (page) => {
