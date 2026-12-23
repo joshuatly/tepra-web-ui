@@ -17,7 +17,7 @@ The repo is plain JavaScript; there is no Python or TypeScript in it.
 - **The printer is not left locked** when the container stops mid-print with the browser closed.
   Checked with a real `docker stop`.
 - **Cancel works** while a label is being prepared, when the printer has stopped answering, and
-  after Disconnect. Before, it did nothing in all three cases.
+  after Disconnect. Before, it was greyed out or did nothing in those cases.
 - **Typing 1000 in Copies prints 99, not 1000.** The box shows the number that will be printed.
 - **Big phone photos stay in the batch.** Over about 3 MB they were dropped, and the batch printed
   without the picture.
