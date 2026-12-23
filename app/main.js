@@ -1293,8 +1293,29 @@ async function runNetworkPrint(pages, opts) {
   link.fetchStatus().catch(() => {});
 }
 
-async function runPrint(pages, opts, what) {
+/**
+ * Runs a print from the click to the end. `prepare` draws the label or batch and returns
+ * { pages, opts, what }, or null when there is nothing to print.
+ *
+ * Preparing can take seconds (the first icon loads icons.json), so it already counts as
+ * printing: a second click must not start a second job, and Cancel must work.
+ */
+async function startPrint(prepare) {
+  if (printing) return;
+  let cancelled = false;
+  currentJob = { cancel: () => { cancelled = true; } };
   setPrinting(true);
+  try {
+    const job = await prepare();
+    if (cancelled) log(t('Print cancelled'), 'warn');
+    else if (job) await runPrint(job);
+  } finally {
+    currentJob = null;
+    setPrinting(false);
+  }
+}
+
+async function runPrint({ pages, opts, what }) {
   try {
     if (active.kind === 'network') {
       await runNetworkPrint(pages, opts);
@@ -1312,30 +1333,27 @@ async function runPrint(pages, opts, what) {
       noteIfDisconnected(err);
     }
   } finally {
-    currentJob = null;
-    setPrinting(false);
     setProgress(0, 0, '');
-    updateJobSummary();
   }
 }
 
-$('btn-print').addEventListener('click', async () => {
+$('btn-print').addEventListener('click', () => startPrint(async () => {
   // フォントが未読み込みのまま描くと canvas が黙って代替フォントに差し替える。
   // 印字は取り返しがつかないので、ここで必ず読み込みを待ってから版下を作り直す。
   await ensureFontLoaded(`16px ${cssFamily($('font').value)}`, $('text').value || FONT_SAMPLE);
   // アイコンも同じ。読み込み前に描くと空白のまま印字される。
-  if (!await ensureIcons($('text').value)) return;
+  if (!await ensureIcons($('text').value)) return null;
   const built = buildPage();
   lastRender = built;
-  if (!built) { log(t('Nothing printable for this tape width'), 'err'); return; }
-  if (!printableModel()) return;
+  if (!built) { log(t('Nothing printable for this tape width'), 'err'); return null; }
+  if (!printableModel()) return null;
 
-  await runPrint([built.page], printOptions(), t('Label'));
-});
+  return { pages: [built.page], opts: printOptions(), what: t('Label') };
+}));
 
-$('btn-job-print').addEventListener('click', async () => {
-  if (!jobItems.length) { log(t('The batch is empty'), 'warn', { toast: true }); return; }
-  if (!printableModel()) return;
+$('btn-job-print').addEventListener('click', () => startPrint(async () => {
+  if (!jobItems.length) { log(t('The batch is empty'), 'warn', { toast: true }); return null; }
+  if (!printableModel()) return null;
 
   const sets = Math.max(1, Math.min(99, Number($('job-sets').value) || 1));
   const pages = [];
@@ -1352,13 +1370,13 @@ $('btn-job-print').addEventListener('click', async () => {
   if (skipped.length) {
     log(t('Skipping items that do not fit this tape width: {items}', { items: skipped.join(', ') }), 'warn', { toast: true });
   }
-  if (!pages.length) { log(t('No printable items'), 'err'); return; }
+  if (!pages.length) { log(t('No printable items'), 'err'); return null; }
 
   await renderJobList();
   log(t('Printing batch ({items} items / {labels} labels / {sets} set(s))',
     { items: jobItems.length, labels: pages.length * sets, sets }));
-  await runPrint(pages, printOptions(sets), t('Batch'));
-});
+  return { pages, opts: printOptions(sets), what: t('Batch') };
+}));
 
 $('btn-print-mobile').addEventListener('click', () => $('btn-print').click());
 
