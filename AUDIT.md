@@ -17,7 +17,8 @@ The repo is plain JavaScript; there is no Python or TypeScript in it.
 - **The printer is not left locked** when the container stops mid-print with the browser closed.
   Checked with a real `docker stop`.
 - **Cancel works** while a label is being prepared, when the printer has stopped answering, and
-  after Disconnect. Before, it was greyed out or did nothing in those cases.
+  after Disconnect. Before, it was greyed out or did nothing in those cases. It does **not** stop
+  labels already sent to the printer; see "Found on the real printer".
 - **Typing 1000 in Copies prints 99, not 1000.** The box shows the number that will be printed.
 - **Big phone photos stay in the batch.** Over about 3 MB they were dropped, and the batch printed
   without the picture.
@@ -49,6 +50,17 @@ Decided on 2026-12-23: 4 is done, 1 to 3 are left for later.
    second one is out, this needs a fix.
 4. **CI: done.** `npm test` runs on Node 18 and 22, and a new job runs `npm run test:ui`.
 
+## Found on the real printer
+
+Tested afterwards on the SR5900P (12 mm tape, Wi-Fi) at `34ab319`: double-clicking Print sent one
+job, a batch of two survived a reload and printed, and 1000 copies became 99. Two things are open:
+
+- **Cancel cannot stop labels that were already sent.** Five copies, cancelled after about 4 s, all
+  came out while the page said "Print cancelled". The server only stops waiting; nothing tells the
+  printer to stop. `main` has the same code. The printer was not left locked.
+- **`npm test` fails on Windows** in the new "stopping the server mid-print" test, because Windows
+  has no SIGTERM to send. The shutdown itself works there.
+
 ## Checks
 
 | | Start | End |
@@ -58,8 +70,8 @@ Decided on 2026-12-23: 4 is done, 1 to 3 are left for later.
 | Docker image | not built | builds, starts, stops cleanly |
 | Known vulnerabilities / secrets in git history | – | none / none |
 
-There is no linter, type check or build step. **Not verified:** the real printer, Bluetooth,
-Safari and Firefox.
+There is no linter, type check or build step. **Not verified:** switching the real
+printer off while connected, Bluetooth, Safari and Firefox.
 
 ---
 
