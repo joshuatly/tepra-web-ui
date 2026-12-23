@@ -1,6 +1,6 @@
 # Audit report
 
-Branch `claude/repo-audit`, from 21af3d7 (`main`). Nothing was pushed, merged or deployed.
+Branch `claude/repo-audit`, from 21af3d7 (`main`). Nothing was merged or deployed.
 
 ## Result
 
@@ -32,7 +32,9 @@ The repo is plain JavaScript; there is no Python or TypeScript in it.
 **When you are home:** print a label, cancel one midway, print a batch of two, and switch the
 printer off while connected (the printer line should say "No response" within about 20 seconds).
 
-## Proposals that need your decision
+## Proposals
+
+Decided on 2026-12-23: 4 is done, 1 to 3 are left for later.
 
 1. **Block other websites from printing.** There is no login, and I confirmed that any web page
    open in your browser can make the server print. *Recommend: yes*, refuse API requests that come
@@ -45,8 +47,7 @@ printer off while connected (the printer line should say "No response" within ab
    If the counter keeps its value from the previous job, the session could close too early.
    *Recommend: print the same label twice at home.* If the log says "Print finished" before the
    second one is out, this needs a fix.
-4. **CI:** also run Node 18 (the README promises it; all tests pass on it here) and
-   `npm run test:ui`. *Recommend: yes.*
+4. **CI: done.** `npm test` runs on Node 18 and 22, and a new job runs `npm run test:ui`.
 
 ## Checks
 
