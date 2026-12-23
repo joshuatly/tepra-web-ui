@@ -495,7 +495,7 @@ server.requestTimeout = 0;
 server.on('error', (err) => {
   console.error(err.code === 'EADDRINUSE'
     ? `Port ${args.port} is already in use. Pick another one with PORT or --port.`
-    : `Could not start the server: ${err.message}`);
+    : `Server error: ${err.message}`);
   process.exit(1);
 });
 
