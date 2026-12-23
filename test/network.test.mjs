@@ -299,7 +299,7 @@ await test('an error reported only in ER2 refuses the job', async () => {
 
 await test('Cancel works when the printer has stopped answering', async () => {
   const silent = [];
-  const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 60000, silent });
+  const fake = await startFakePrinter({ port: PORT + 7, quiet: true, printMs: 1000, silent });
   try {
     const printer = new NetworkPrinter('127.0.0.1', { ...fastOpts(PORT + 7), timeoutMs: 50 });
     const job = printer.print(smallJob(), { tapeCode: 4 }).then(() => 'done', (err) => err.name);
