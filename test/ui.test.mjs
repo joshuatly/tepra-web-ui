@@ -85,6 +85,20 @@ async function capturePrints(page, delayMs = 0) {
   return queries;
 }
 const jobMeta = (page) => page.locator('#job-list .job-meta').allTextContents();
+const storedJson = (page, key) => page.evaluate((k) => JSON.parse(localStorage.getItem(`tepra-web.${k}`)), key);
+
+/** A PNG of random pixels: it does not compress, so the file is as big as a phone photo */
+async function noisePng(page, width, height) {
+  const base64 = await page.evaluate(([w, h]) => {
+    const canvas = Object.assign(document.createElement('canvas'), { width: w, height: h });
+    const ctx = canvas.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    for (let i = 0; i < img.data.length; i++) img.data[i] = i % 4 === 3 ? 255 : Math.random() * 256;
+    ctx.putImageData(img, 0, 0);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, [width, height]);
+  return Buffer.from(base64, 'base64');
+}
 
 // ---- Tests --------------------------------------------------------------------
 
@@ -166,6 +180,25 @@ await test('Copies keeps to 1-99 even when more is typed', {}, async (page) => {
   await page.waitForFunction(() => document.querySelector('#log').textContent.includes('Label printed'));
   assert.equal(prints[0].get('pages'), '99');
   assert.equal(await page.inputValue('#copies'), '99', 'the box shows what is printed');
+});
+
+await test('a full-height photo too big to store is kept, scaled down', {}, async (page) => {
+  await open(page);
+  await page.setInputFiles('#image', { name: 'photo.png', mimeType: 'image/png', buffer: await noisePng(page, 1400, 1050) });
+  await page.waitForFunction(() => !document.querySelector('#size-info').textContent.startsWith('0'));
+  await sleep(500);
+  await page.click('#btn-job-add');
+  await page.waitForSelector('#job-list li');
+  await sleep(600);
+  const [item] = await storedJson(page, 'batch');
+  assert.match(item.design.imageDataUrl ?? 'no image', /^data:image\/png;base64,/);
+});
+
+await test('an SVG as the full-height photo still says it is not stored', {}, async (page) => {
+  await open(page);
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24"/></svg>';
+  await page.setInputFiles('#image', { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(svg) });
+  await page.waitForFunction(() => document.querySelector('#log').textContent.includes('cannot be saved in a batch'));
 });
 
 await browser.close();

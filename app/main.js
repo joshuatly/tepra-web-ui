@@ -1530,6 +1530,11 @@ $('image').addEventListener('change', async (e) => {
     });
     labelImage = await loadImage(dataUrl);
     labelImageUrl = normalizeDesign({ imageDataUrl: dataUrl }).imageDataUrl;
+    if (!labelImageUrl && file.type !== 'image/svg+xml') {
+      // Usually a photo over the size limit. A scaled-down copy still has more dots than any
+      // tape. Not for SVG: a small one would come out blurred, so that keeps the warning below.
+      labelImageUrl = normalizeDesign({ imageDataUrl: await inlineImageUrl(file) }).imageDataUrl;
+    }
     if (!labelImageUrl) {
       log(t('This format cannot be saved in a batch (PNG / JPEG / GIF / WebP / BMP only). '
         + 'It still works for the current label.'), 'warn');
